@@ -378,13 +378,59 @@
   }
   .donate-tab.on{background:rgba(94,234,212,.12);color:#c9fff7;box-shadow:inset 0 0 0 1px rgba(94,234,212,.2);}
   .donate-panel{margin-top:10px;text-align:center;}
+  .donate-qr-card{
+    position:relative;margin:10px 0 0;padding:10px;border-radius:18px;
+    background:
+      radial-gradient(230px 130px at 50% -20%,rgba(231,197,131,.2),transparent 72%),
+      linear-gradient(180deg,rgba(231,197,131,.13),rgba(255,255,255,.025));
+    border:1px solid rgba(231,197,131,.3);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 38px -30px rgba(0,0,0,.95);
+    overflow:hidden;
+  }
+  .donate-qr-card::before{
+    content:"";position:absolute;width:120px;height:120px;right:-34px;top:-58px;border-radius:50%;
+    background:radial-gradient(circle,rgba(231,197,131,.18),transparent 68%);pointer-events:none;
+  }
+  .donate-qr-head{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 9px;}
+  .donate-pay-mark{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650;letter-spacing:.04em;color:#f4e4c5;}
+  .donate-pay-mark i{
+    display:grid;place-items:center;width:18px;height:18px;border-radius:6px;
+    background:#1677ff;color:#fff;font:700 11px/1 -apple-system,"PingFang SC",sans-serif;font-style:normal;
+  }
+  .donate-pay-mark.wechat i{background:#07c160;}
+  .donate-free{font-size:9px;color:#bda77f;letter-spacing:.04em;white-space:nowrap;}
+  .donate-qr-stage{
+    position:relative;z-index:1;padding:12px;border-radius:13px;
+    background:linear-gradient(180deg,#f8f2e6,#eee3d0);
+    border:1px solid rgba(231,197,131,.38);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 10px 24px -18px rgba(0,0,0,.75);
+  }
+  .donate-qr-stage::before{
+    content:"";position:absolute;inset:7px;border-radius:9px;pointer-events:none;opacity:.6;
+    background:
+      linear-gradient(#e7c583,#e7c583) left top/16px 1px no-repeat,
+      linear-gradient(#e7c583,#e7c583) left top/1px 16px no-repeat,
+      linear-gradient(#e7c583,#e7c583) right top/16px 1px no-repeat,
+      linear-gradient(#e7c583,#e7c583) right top/1px 16px no-repeat,
+      linear-gradient(#e7c583,#e7c583) left bottom/16px 1px no-repeat,
+      linear-gradient(#e7c583,#e7c583) left bottom/1px 16px no-repeat,
+      linear-gradient(#e7c583,#e7c583) right bottom/16px 1px no-repeat,
+      linear-gradient(#e7c583,#e7c583) right bottom/1px 16px no-repeat;
+  }
   .donate-qr-btn{
-    display:block;width:100%;padding:0;border:0;background:transparent;
+    position:relative;z-index:1;display:block;width:88%;margin:0 auto;padding:8px;border:0;border-radius:11px;background:#fff;
+    box-shadow:0 9px 22px -14px rgba(38,27,12,.5);
     cursor:pointer;-webkit-tap-highlight-color:transparent;
     transition:transform .12s,filter .12s;
   }
   .donate-qr-btn:active{transform:scale(.985);filter:brightness(1.06);}
-  .donate-qr-btn img{display:block;width:100%;height:auto;border-radius:14px;background:#fff;}
+  .donate-qr-btn img{display:block;width:100%;height:auto;border-radius:6px;background:#fff;}
+  .donate-qr-foot{
+    position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:6px;
+    margin:10px 4px 0;padding:9px 2px 1px;border-top:1px dashed rgba(231,197,131,.25);
+    font-size:9.5px;letter-spacing:.05em;color:#c9b389;
+  }
+  .donate-qr-foot::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--gold);box-shadow:0 0 7px rgba(231,197,131,.65);}
   .donate-panel.hidden{display:none;}
   .donate-tip{margin:7px 2px 0;text-align:center;font-size:10px;line-height:1.5;color:#9fb0c0;}
   .donate-note{margin:8px 2px 0;text-align:center;font-size:10px;line-height:1.6;color:var(--dim);}
@@ -459,10 +505,10 @@
       <div>
         <div class="brand-title">续航天平<span class="brand-en">POWERBALANCE</span></div>
         <div class="brand-sub" id="verLine">正在读取模块状态…</div>
-        <div class="brand-author">独立开发 · 持续维护</div>
+        <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.7.7</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.7.8</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -740,7 +786,7 @@
   </section>
 
   <footer>
-    <div>续航天平 PowerBalance · 独立维护</div>
+    <div>续航天平 PowerBalance · 作者：酷安@一颗初心 · 所有改动可逆</div>
     <div class="foot-actions">
       <a class="author-btn github-btn" id="githubLink" href="https://github.com/846926736/power-balance/releases/latest" target="_blank" rel="noopener" aria-label="打开 GitHub 更新页面">GitHub 更新<span class="arrow">↗</span></a>
       <a class="author-btn quark-btn" id="quarkLink" href="https://pan.quark.cn/s/d0f39f0fba86" target="_blank" rel="noopener" aria-label="打开夸克网盘更新页面">夸克更新<span class="arrow">↗</span></a>
@@ -767,16 +813,34 @@
       <button class="donate-tab" type="button" role="tab" aria-selected="false" data-pay="wechat">微信</button>
     </div>
     <div class="donate-panel" id="donateAlipay">
-      <button class="donate-qr-btn" type="button" data-pay="alipay" aria-label="点按打开支付宝打赏">
-        <img src="assets/alipay.webp" alt="支付宝打赏二维码" loading="lazy">
-      </button>
+      <div class="donate-qr-card">
+        <div class="donate-qr-head">
+          <span class="donate-pay-mark alipay"><i>支</i>支付宝</span>
+          <span class="donate-free">自愿打赏 · 金额随意</span>
+        </div>
+        <div class="donate-qr-stage">
+          <button class="donate-qr-btn" type="button" data-pay="alipay" aria-label="点按打开支付宝打赏">
+            <img src="assets/alipay.webp" alt="支付宝打赏二维码" loading="lazy">
+          </button>
+        </div>
+        <div class="donate-qr-foot">扫码支持 · 感谢你的心意</div>
+      </div>
       <p class="donate-tip">点按二维码直接打开支付宝</p>
     </div>
     <div class="donate-panel hidden" id="donateWechat">
-      <button class="donate-qr-btn" type="button" data-pay="wechat" aria-label="尝试打开微信打赏">
-        <img src="assets/wechat.webp" alt="微信打赏二维码" loading="lazy">
-      </button>
-      <p class="donate-tip">点按尝试打开微信；个人码受限时请长按保存后扫一扫</p>
+      <div class="donate-qr-card">
+        <div class="donate-qr-head">
+          <span class="donate-pay-mark wechat"><i>微</i>微信</span>
+          <span class="donate-free">自愿打赏 · 金额随意</span>
+        </div>
+        <div class="donate-qr-stage">
+          <button class="donate-qr-btn" type="button" data-pay="wechat" aria-label="尝试打开微信打赏">
+            <img src="assets/wechat.webp" alt="微信打赏二维码" loading="lazy">
+          </button>
+        </div>
+        <div class="donate-qr-foot">扫码支持 · 感谢你的心意</div>
+      </div>
+      <p class="donate-tip">点按自动保存到相册，并尝试打开微信扫一扫</p>
     </div>
     <p class="donate-note">二维码仅用于自愿打赏，不展示姓名、头像等个人信息；打赏不影响任何模块功能。</p>
   </div>
@@ -785,6 +849,7 @@
 <script>
 "use strict";
 var CONF = "/data/adb/modules/power-balance/config";
+var MODDIR = CONF.replace(/\/[^/]+$/, "");
 var LOG  = "/data/adb/modules/power-balance/service.log";
 var STATE = "/data/adb/modules/power-balance/state";
 var STATS = "/data/adb/modules/power-balance/stats";
@@ -1100,7 +1165,32 @@ var DONATE_LINKS = {
     pkg: "com.tencent.mm"
   }
 };
+function saveWechatQrCmd(){
+  /* 微信个人码不能直接拉起收款页：先保存 PNG 到相册，再尝试打开扫一扫。
+     扫一扫 scheme 在不同微信版本上支持不一致，依次尝试；都不行时退回微信首页。 */
+  var src = MODDIR + "/webroot/assets/wechat.png";
+  var dst = "/sdcard/Pictures/PowerBalance/PowerBalance-wechat-qr.png";
+  var scanA = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'weixin://scanqrcode' -p com.tencent.mm -f 0x10000000";
+  var scanB = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'weixin://dl/scan' -p com.tencent.mm -f 0x10000000";
+  var openApp = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'weixin://' -p com.tencent.mm -f 0x10000000";
+  return [
+    'mkdir -p "/sdcard/Pictures/PowerBalance"',
+    'if cp -f "' + src + '" "' + dst + '" 2>/dev/null; then',
+    '  chmod 644 "' + dst + '" 2>/dev/null',
+    '  am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://' + dst + '" >/dev/null 2>&1',
+    '  sleep 1',
+    '  echo "PB_SAVED"',
+    '  if ' + scanA + ' >/dev/null 2>&1; then echo "PB_SCAN";',
+    '  elif ' + scanB + ' >/dev/null 2>&1; then echo "PB_SCAN";',
+    '  elif ' + openApp + ' >/dev/null 2>&1; then echo "PB_WECHAT";',
+    '  else echo "PB_OPEN_FAIL"; fi',
+    'else',
+    '  echo "PB_SAVE_FAIL"',
+    'fi'
+  ].join("\n");
+}
 function donateCmd(pay){
+  if(pay === "wechat") return saveWechatQrCmd();
   var d = DONATE_LINKS[pay];
   if(!d) return "";
   var openScheme = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '" + d.scheme + "' -p " + d.pkg + " -f 0x10000000 >/dev/null 2>&1";
@@ -1111,23 +1201,48 @@ function donateCmd(pay){
        再试 https + 包名，最后才交给浏览器。 */
     return "if pm path " + d.pkg + " >/dev/null 2>&1; then " + openScheme + " || " + openLink + " || " + browser + "; else " + browser + "; fi";
   }
-  /* 微信个人收款码是 wxp://，微信不接受外部直接拉起时只能提示保存后扫码。 */
   return openScheme;
 }
 async function openDonatePay(pay){
   var d = DONATE_LINKS[pay];
   if(!d) return;
   if(!bridge){
-    if(pay === "alipay" && window.open){ window.open(d.qr, "_blank"); }
+    if(pay === "wechat"){
+      var a = document.createElement("a");
+      a.href = "assets/wechat.png";
+      a.download = "PowerBalance-wechat-qr.png";
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast("已下载二维码，请打开微信扫一扫");
+      return;
+    }
+    if(window.open){ window.open(d.qr, "_blank"); }
     else { toast("桌面环境不支持直接打开，请长按保存二维码", true); }
     return;
   }
   var r = await runSh(donateCmd(pay));
-  if(!r || (typeof r.errno === "number" && r.errno !== 0)){
-    toast(pay === "wechat" ? "微信个人码不能直接跳转，请长按保存后用微信扫一扫" : "打开支付宝失败，请长按保存二维码", true);
+  if(pay === "wechat"){
+    var out = String((r && r.stdout) || "");
+    if(out.indexOf("PB_SAVED") >= 0){
+      if(out.indexOf("PB_SCAN") >= 0){
+        toast("二维码已保存到相册，正在打开微信扫一扫");
+      } else if(out.indexOf("PB_WECHAT") >= 0){
+        toast("二维码已保存到相册，已打开微信；请点「扫一扫 → 相册」");
+      } else {
+        toast("二维码已保存到相册，请手动打开微信扫一扫");
+      }
+    } else {
+      toast("保存二维码失败，请长按图片保存后扫一扫", true);
+    }
     return;
   }
-  toast(pay === "wechat" ? "正在尝试打开微信" : "正在打开支付宝");
+  if(!r || (typeof r.errno === "number" && r.errno !== 0)){
+    toast("打开支付宝失败，请长按保存二维码", true);
+    return;
+  }
+  toast("正在打开支付宝");
 }
 var donateCodes = document.querySelectorAll(".donate-qr-btn");
 for(var k = 0; k < donateCodes.length; k++){
