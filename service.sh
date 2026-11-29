@@ -75,8 +75,13 @@ reset_config() {
   CFG_GPU_DEVICES=""
   CFG_EXCLUDE=""
   UNKNOWN_KEYS=''
+  CFG_WARNINGS=''
   CFG_POLL=60
   CFG_LOG_LINES=500
+}
+
+config_warn() {
+  CFG_WARNINGS="$CFG_WARNINGS $1"
 }
 
 load_config() {
@@ -97,15 +102,28 @@ load_config() {
     [ -n "$key" ] || continue
     case "$key" in
       enabled)
-        case "$val" in 0|1) CFG_ENABLED=$val ;; esac ;;
+        case "$val" in
+          0|1) CFG_ENABLED=$val ;;
+          *) config_warn "enabled='$val' (want 0/1), using $CFG_ENABLED" ;;
+        esac ;;
       mode)
-        case "$val" in battery|always|off) CFG_MODE=$val ;; esac ;;
+        case "$val" in
+          battery|always|off) CFG_MODE=$val ;;
+          *) config_warn "mode='$val' (want battery/always/off), using $CFG_MODE" ;;
+        esac ;;
       level)
-        case "$val" in light|balanced|extreme) CFG_LEVEL=$val ;; esac ;;
+        case "$val" in
+          light|balanced|extreme) CFG_LEVEL=$val ;;
+          *) config_warn "level='$val' (want light/balanced/extreme), using $CFG_LEVEL" ;;
+        esac ;;
       threshold)
         case "$val" in
-          ''|*[!0-9]*) ;;
-          *) [ "$val" -ge 5 ] 2>/dev/null && [ "$val" -le 80 ] 2>/dev/null && CFG_THRESHOLD=$val ;;
+          ''|*[!0-9]*) config_warn "threshold='$val' (want 5-80), using $CFG_THRESHOLD" ;;
+          *) if [ "$val" -ge 5 ] 2>/dev/null && [ "$val" -le 80 ] 2>/dev/null; then
+               CFG_THRESHOLD=$val
+             else
+               config_warn "threshold='$val' (want 5-80), using $CFG_THRESHOLD"
+             fi ;;
         esac ;;
       core_off)
         case "$val" in 0|1) CFG_CORE_OFF=$val ;; esac ;;
@@ -124,7 +142,8 @@ load_config() {
         # 去掉空格；只保留白名单字符（字母数字 _ . - ? * 逗号），其余整键丢弃。
         val=$(printf '%s' "$val" | tr -d ' ')
         case "$val" in
-          ''|*[!A-Za-z0-9_.,?*-]*) ;;
+          '') ;;
+          *[!A-Za-z0-9_.,?*-]*) config_warn "gpu_devices has invalid chars, ignored" ;;
           *) CFG_GPU_DEVICES=$val ;;
         esac
         ;;
@@ -144,13 +163,21 @@ load_config() {
         ;;
       poll)
         case "$val" in
-          ''|*[!0-9]*) ;;
-          *) [ "$val" -ge 5 ] 2>/dev/null && [ "$val" -le 3600 ] 2>/dev/null && CFG_POLL=$val ;;
+          ''|*[!0-9]*) config_warn "poll='$val' (want 5-3600), using $CFG_POLL" ;;
+          *) if [ "$val" -ge 5 ] 2>/dev/null && [ "$val" -le 3600 ] 2>/dev/null; then
+               CFG_POLL=$val
+             else
+               config_warn "poll='$val' (want 5-3600), using $CFG_POLL"
+             fi ;;
         esac ;;
       log_lines)
         case "$val" in
-          ''|*[!0-9]*) ;;
-          *) [ "$val" -ge 10 ] 2>/dev/null && [ "$val" -le 5000 ] 2>/dev/null && CFG_LOG_LINES=$val ;;
+          ''|*[!0-9]*) config_warn "log_lines='$val' (want 10-5000), using $CFG_LOG_LINES" ;;
+          *) if [ "$val" -ge 10 ] 2>/dev/null && [ "$val" -le 5000 ] 2>/dev/null; then
+               CFG_LOG_LINES=$val
+             else
+               config_warn "log_lines='$val' (want 10-5000), using $CFG_LOG_LINES"
+             fi ;;
         esac ;;
       *)
         UNKNOWN_KEYS="$UNKNOWN_KEYS $key" ;;
@@ -185,13 +212,19 @@ whitelisted() {
   return 1
 }
 
-# 唯一合法的 sysfs 写入口：先校验白名单，失败重试一次。
+# 唯一合法的 sysfs 写入口：先校验白名单，再跳过“值已相同”的无效写入，
+# 失败重试一次。跳过相同值可减少无意义唤醒和日志噪声，还原路径同样受益。
 write_node() {
   wp=$1
   wv=$2
   if ! whitelisted "$wp"; then
     log "reject write, not whitelisted: $wp"
     return 1
+  fi
+  wcur=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  wv_cmp=$(printf '%s' "$wv" | tr -d ' \t\r')
+  if [ -n "$wcur" ] && [ "$wcur" = "$wv_cmp" ]; then
+    return 0
   fi
   if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
     return 0
@@ -1373,14 +1406,14 @@ decide_and_apply() {
   return 0
 }
 
-# 分段 sleep（每段最长 5 秒）：保证停止信号能尽快触发还原，
+# 分段 sleep（每段最长 5 秒）：保证停止信号能在 5 秒内触发还原，
 # 同时每段唤醒开销可忽略（挂起时 nanosleep 不会唤醒设备）。
 sleep_chunked() {
   st_total=$1
   st_done=0
   while [ "$st_done" -lt "$st_total" ]; do
     st_chunk=$(( st_total - st_done ))
-    [ "$st_chunk" -gt 10 ] && st_chunk=10
+    [ "$st_chunk" -gt 5 ] && st_chunk=5
     sleep "$st_chunk" 2>/dev/null || return 0
     st_done=$(( st_done + st_chunk ))
   done
@@ -1392,6 +1425,9 @@ load_config
 log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}]"
 if [ -n "$UNKNOWN_KEYS" ]; then
   log "config: ignored unknown key(s):$UNKNOWN_KEYS"
+fi
+if [ -n "$CFG_WARNINGS" ]; then
+  log "config: invalid value(s) fell back to safe defaults:$CFG_WARNINGS"
 fi
 NEXT_SLEEP=$CFG_POLL
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do

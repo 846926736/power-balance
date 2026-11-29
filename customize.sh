@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.7.7"
-[ -n "$APP_CODE" ] || APP_CODE="19"
+[ -n "$APP_VER" ] || APP_VER="v2.7.8"
+[ -n "$APP_CODE" ] || APP_CODE="20"
 
 # 作者主页：安装时给一次音量上键跳转机会；不支持的环境只打印地址。
 AUTHOR_URL=${PS_AUTHOR_URL:-https://www.coolapk.com/u/1361950}

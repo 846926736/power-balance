@@ -46,6 +46,11 @@ write_node() {
     log "reject write, not whitelisted: $wp"
     return 1
   fi
+  wcur=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  wv_cmp=$(printf '%s' "$wv" | tr -d ' \t\r')
+  if [ -n "$wcur" ] && [ "$wcur" = "$wv_cmp" ]; then
+    return 0
+  fi
   if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
     return 0
   fi

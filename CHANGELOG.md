@@ -1,32 +1,42 @@
-# 续航天平 PowerBalance v2.7.7
+# 续航天平 PowerBalance v2.7.8
 
-**小改版：v2.7.6 → v2.7.7 · versionCode 18 → 19**
+**小改版：v2.7.7 → v2.7.8 · versionCode 19 → 20**
 
-本日志只列与上一版 **v2.7.6** 的差异。
+本日志只列与上一版 **v2.7.7** 的差异。
 
-## 修复
+## 模块优化
 
-- WALT `hispeed_freq` 改为只降不升：balanced / extreme 档先读当前值，仅当目标频率低于当前 hispeed 时才写入；原厂 hispeed 本来就低于模块目标时保持原值，不再把调度阈值抬高。
-- WALT 节点改为按 `policyN/walt/hispeed_freq` 探测，节点不存在时自动跳过，不影响非 WALT 平台。
+- `write_node` 写入前先读回当前值；目标值与当前值相同时直接跳过，不再重复写 sysfs。减少无意义唤醒和日志噪声，`action.sh` 的还原路径同步生效。
+- 配置自检：`enabled`、`mode`、`level`、`threshold`、`poll`、`log_lines`、`gpu_devices` 等键出现非法值或越界值时，回退到安全默认值，并在 `service.log` 记录键名和回退值，不再静默忽略。
+- 停止/卸载响应更快：轮询 sleep 分片从最长 10 秒缩短到 5 秒，停用、卸载或收到停止信号后最多 5 秒进入还原流程。
 
-## 优化
+## WebUI
 
-- governor 写入后增加读回校验；写不进去时记录 `gov not applied`，便于区分“写入失败”和“被 ROM 改回”。
-- 新增 governor 漂移日志：`gov_switch=1` 且处于省电状态时，若实际 governor 与期望不一致，记录 `gov:policyN=当前->期望`；只记录，不回写，避免和 ROM 温控/性能服务互相覆盖。
+- 恢复页头和页脚的酷安昵称：`作者：酷安@一颗初心`，不再使用“独立开发 / 独立维护”替代。
+- 打赏二维码从裸码改为卡片式展示：暖金外框、支付宝 / 微信标识、角标、虚线分隔和“扫码支持 · 感谢你的心意”；二维码本身保持纯码，不叠加任何元素，不改变识别区域。
+- 微信打赏点按流程：先把 `wechat.png` 保存到 `Pictures/PowerBalance/PowerBalance-wechat-qr.png`，触发媒体扫描，再尝试 `weixin://scanqrcode` / `weixin://dl/scan`；微信版本不支持 scheme 时退回微信首页，并提示从相册选择刚保存的二维码。
+- 保留打赏隐私说明：二维码不含姓名、头像等个人信息；打赏不影响模块功能。
+- 版本徽标更新为 v2.7.8。
 
 ## 兼容性
 
 - 没有新增机型判断，没有写死 OnePlus / 高通路径；CPU 继续按 `cpufreq/policy*` 自动发现，GPU 继续按 `devfreq/*` 自动发现。
 - `kgsl-busmon` 等 `*bus*` 节点继续排除，不会被限频。
+- 白名单、备份还原顺序、GPU 原子回滚和 WALT 只降不升逻辑保持不变。
 
 ## 验证
 
-- 模块回归 38/38，WebUI 回归 139/139。
-- OnePlus Ace 3 Pro 实机：balanced 档下 4 个 WALT hispeed 保持原厂值；观察到 ROM 改回 governor 时只记录 drift，不回写。
+- 模块回归：**40/40 通过**（新增 T29 非法配置告警、T30 相同目标值跳过写入）。
+- WebUI 回归：**139/139 通过**。
+- `dash -n`：service / action / customize / uninstall 全部通过。
+- 成品包 `unzip -t`：通过。
 
-## 同版本修订（versionCode 19 不变）
+## 成品
 
-- WebUI 底部增加「夸克更新」入口，打开夸克网盘分享页。
-- 打赏入口从页脚移到「核心控制」上方。
-- 打赏卡片改为金色高亮样式，文案强调“制作不易，打赏多少无所谓，都是持续更新的动力”。
-- 打赏二维码重新生成，移除图片中的姓名和头像；打赏弹窗增加隐私说明，页头/页脚不再展示昵称。
+- 文件：`power-balance-magisk-v2.7.8.zip`
+- 大小：71,148 bytes
+- SHA256：`fe701f7508c406f15d928219d0d4f395ec6daf5a9372298c98b253a73981ea94`
+
+## 说明
+
+v2.7.7 的实机验证结论继续有效；v2.7.8 本轮改动集中在写入去重、配置告警、停止响应和 WebUI，尚未重新真机刷入。建议先在本机确认可用，再上传 GitHub / 创建 Release。
