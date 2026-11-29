@@ -46,6 +46,7 @@ ui_print "  · 增加 governor 漂移日志，便于定位 ROM 改回 walt/性�
 ui_print "  · WebUI 增加夸克更新入口"
 ui_print "  · 打赏入口移到核心控制上方"
 ui_print "  · 打赏卡片视觉强化，更醒目"
+ui_print "  · 打赏码去除姓名/头像"
 ui_print " "
 ui_print "  自检：模块 38 项 / UI 138 项通过"
 ui_print "  --------------------------------"

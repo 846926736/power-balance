@@ -18,7 +18,7 @@
 - WebUI：设备信息、15 节状态、运行日志、日志导出。
 - WebUI：GitHub / 夸克更新入口，直达最新 Release 或夸克网盘。
 - WebUI：service 存活探测，state 残留时提示“服务未运行”。
-- WebUI：作者主页入口、打赏码点按；支持作者卡片为金色高亮样式，位于核心控制上方。
+- WebUI：作者主页入口、打赏码点按；支持作者卡片为金色高亮样式，位于核心控制上方；打赏二维码不含姓名、头像等个人信息。
 
 ## 安装
 
@@ -41,7 +41,7 @@
 ## 验证
 
 - v2.7.7 模块回归：38/38 通过。
-- WebUI 回归：138/138 通过。
+- WebUI 回归：139/139 通过。
 - 实机：OnePlus Ace 3 Pro / Android 17 / Magisk 31.1，覆盖安装后重启，服务自启；balanced 档下 4 个 WALT hispeed 均保持原厂值，没有被抬高。
 - 实机观察到 governor 被 ROM 从 `conservative` 改回 `walt`，模块只记录 `drift:`，没有回写。
 

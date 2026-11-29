@@ -12,7 +12,7 @@
 - WALT 节点按 `policyN/walt/hispeed_freq` 探测，缺失时跳过。
 - governor 写入后读回校验，失败记录 `gov not applied`。
 - 新增 governor 漂移日志 `drift: gov:policyN=当前->期望`，只记录、不回写。
-- WebUI 增加「夸克更新」入口；打赏入口移到「核心控制」上方；打赏卡片改为金色高亮样式，突出“制作不易、金额随意”；版本号保持 v2.7.7 / 19 不变。
+- WebUI 增加「夸克更新」入口；打赏入口移到「核心控制」上方；打赏卡片改为金色高亮样式，突出“制作不易、金额随意”；打赏二维码移除姓名和头像，弹窗增加隐私说明；版本号保持 v2.7.7 / 19 不变。
 
 ## 回归结果
 
@@ -20,7 +20,7 @@
   - T27a：WALT hispeed 低于目标时不被抬高。
   - T27b：WALT hispeed 高于目标时被压低。
   - T28：governor 漂移只记录、不回写。
-- WebUI 回归：**138 / 138 通过**
+- WebUI 回归：**139 / 139 通过**
 - `dash -n`：service / action / customize / uninstall 全部通过
 - `node --check`：通过
 - 成品包 `unzip -t`：通过
@@ -46,8 +46,8 @@
 ## 成品
 
 - 文件：`power-balance-magisk-v2.7.7.zip`
-- 大小：244,738 bytes
-- SHA256：`340c09502d990f460b14452937789095f40a01355bf02eca47c21a2c24d2824f`
+- 大小：62,056 bytes
+- SHA256：`53246e2103519627b5991c22edefd10568890b047839b2441f9f6cbf42906fa5`
 
 ## 未做 / 风险
 
