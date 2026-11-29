@@ -46,8 +46,8 @@
 ## 成品
 
 - 文件：`power-balance-magisk-v2.7.7.zip`
-- 大小：62,056 bytes
-- SHA256：`53246e2103519627b5991c22edefd10568890b047839b2441f9f6cbf42906fa5`
+- 大小：62,019 bytes
+- SHA256：`1d2f4bbf54901106fade0a88f33390155419764fbee0d87d5d8833757af052ac`
 
 ## 未做 / 风险
 
