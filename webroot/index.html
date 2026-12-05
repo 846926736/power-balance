@@ -508,7 +508,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.7.8</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.7.9</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -688,6 +688,14 @@
         <div class="setting-desc">省电时换保守 / 省电型调度器，更省电但升频慢；默认只降频</div>
       </div>
       <label class="switch"><input type="checkbox" id="gov_switch"><span class="slider"></span></label>
+    </div>
+
+    <div class="setting">
+      <div class="setting-text">
+        <div class="setting-name">漂移修复</div>
+        <div class="setting-desc">系统把频率上限改回更高时自动补写；只补高不补低，关闭后只记录日志</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="drift_repair"><span class="slider"></span></label>
     </div>
 
     <div class="setting">
@@ -891,7 +899,7 @@ function clampInt(x, lo, hi, d){
 }
 function cleanVal(key, v){
   if(ENUMS[key]) return ENUMS[key].v.indexOf(v) >= 0 ? v : ENUMS[key].d;
-  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save")
+  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "drift_repair" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save")
     return (v === 1 || v === "1" || v === true) ? 1 : 0;
   if(key === "threshold") return clampInt(v, 5, 80, 30);
   if(key === "poll") return clampInt(v, 30, 300, 60);
@@ -904,7 +912,7 @@ function cleanVal(key, v){
   return null;
 }
 
-var cfg = {enabled:1, mode:"battery", level:"balanced", threshold:30, poll:60, core_off:0, screen_off_save:0, gov_switch:0, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:""};
+var cfg = {enabled:1, mode:"battery", level:"balanced", threshold:30, poll:60, core_off:0, screen_off_save:0, gov_switch:0, drift_repair:1, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:""};
 var lastHero = null;
 function rememberHero(){
   var t = el("stateText"), d = el("stateDot");
@@ -936,6 +944,7 @@ function parseConfig(text){
   cfg.core_off  = c.core_off === "1" ? 1 : 0;
   cfg.screen_off_save = c.screen_off_save === "1" ? 1 : 0;
   cfg.gov_switch = c.gov_switch === "1" ? 1 : 0;
+  cfg.drift_repair = c.drift_repair === "0" ? 0 : 1;
   cfg.thermal_boost = c.thermal_boost === "0" ? 0 : 1;
   cfg.batt_boost = c.batt_boost === "0" ? 0 : 1;
   cfg.gpu_save = c.gpu_save === "0" ? 0 : 1;
@@ -981,6 +990,7 @@ function renderCfg(force){
   el("core_off").checked = cfg.core_off === 1;
   el("screen_off_save").checked = cfg.screen_off_save === 1;
   el("gov_switch").checked = cfg.gov_switch === 1;
+  el("drift_repair").checked = cfg.drift_repair === 1;
   el("thermal_boost").checked = cfg.thermal_boost === 1;
   el("batt_boost").checked = cfg.batt_boost === 1;
   el("gpu_save").checked = cfg.gpu_save === 1;
@@ -1561,6 +1571,7 @@ el("enabled").addEventListener("change", function(){ writeCfg("enabled", this.ch
 el("core_off").addEventListener("change", function(){ writeCfg("core_off", this.checked ? 1 : 0); });
 el("screen_off_save").addEventListener("change", function(){ writeCfg("screen_off_save", this.checked ? 1 : 0); });
 el("gov_switch").addEventListener("change", function(){ writeCfg("gov_switch", this.checked ? 1 : 0); });
+el("drift_repair").addEventListener("change", function(){ writeCfg("drift_repair", this.checked ? 1 : 0); });
 el("thermal_boost").addEventListener("change", function(){ writeCfg("thermal_boost", this.checked ? 1 : 0); });
 el("batt_boost").addEventListener("change", function(){ writeCfg("batt_boost", this.checked ? 1 : 0); });
 el("gpu_save").addEventListener("change", function(){ writeCfg("gpu_save", this.checked ? 1 : 0); });
