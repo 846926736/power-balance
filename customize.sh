@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.7.8"
-[ -n "$APP_CODE" ] || APP_CODE="20"
+[ -n "$APP_VER" ] || APP_VER="v2.7.9"
+[ -n "$APP_CODE" ] || APP_CODE="21"
 
 # 作者主页：安装时给一次音量上键跳转机会；不支持的环境只打印地址。
 AUTHOR_URL=${PS_AUTHOR_URL:-https://www.coolapk.com/u/1361950}
@@ -36,19 +36,20 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次优化 · 对比 v2.7.6"
+ui_print "  本次优化 · 对比 v2.7.8"
 ui_print " "
 ui_print "  修复"
-ui_print "  · WALT hispeed_freq 只降不升，balanced 不再抬高原厂较低值"
+ui_print "  · 新增漂移修复：ROM 把频率上限改回更高时自动补写，只补高不补低"
+ui_print "  · 兼容 scaling_max_freq 被改成 0444 的机型，写入后自动恢复权限"
+ui_print "  · governor 被 ROM 覆盖时自动回退为只降频，不再反复切换/刷日志"
+ui_print "  · min 被 ROM 抬高时把目标夹到 min，避免 WebUI 显示不可达目标"
+ui_print "  · 运行中改坏配置会立即告警并去重，不再静默回退"
 ui_print " "
 ui_print "  优化"
-ui_print "  · 增加 governor 漂移日志，便于定位 ROM 改回 walt/性能模式"
-ui_print "  · WebUI 增加夸克更新入口"
-ui_print "  · 打赏入口移到核心控制上方"
-ui_print "  · 打赏卡片视觉强化，更醒目"
-ui_print "  · 打赏码去除姓名/头像"
+ui_print "  · WebUI 新增「漂移修复」开关，默认开启"
+ui_print "  · 版本号升级到 v2.7.9 / versionCode 21"
 ui_print " "
-ui_print "  自检：模块 38 项 / UI 138 项通过"
+ui_print "  自检：模块 43 项 / UI 140 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 
@@ -117,6 +118,9 @@ if [ -f "$SAME_CONF" ]; then
   if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
     echo 'gov_switch=0' >> "$CF"
   fi
+  if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
+    echo 'drift_repair=1' >> "$CF"
+  fi
   if ! grep -q '^exclude=' "$CF" 2>/dev/null; then
     echo 'exclude=' >> "$CF"
   fi
@@ -136,6 +140,9 @@ elif [ -f "$OLD_CONF" ]; then
   CF="$MODPATH/config"
   if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
     echo 'gov_switch=0' >> "$CF"
+  fi
+  if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
+    echo 'drift_repair=1' >> "$CF"
   fi
   if ! grep -q '^exclude=' "$CF" 2>/dev/null; then
     echo 'exclude=' >> "$CF"
