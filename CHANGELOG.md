@@ -1,42 +1,48 @@
-# 续航天平 PowerBalance v2.7.8
+# 续航天平 PowerBalance v2.7.9
 
-**小改版：v2.7.7 → v2.7.8 · versionCode 19 → 20**
+**小改版：v2.7.8 → v2.7.9 · versionCode 20 → 21**
 
-本日志只列与上一版 **v2.7.7** 的差异。
+本日志只列与上一版 **v2.7.8** 的差异。
 
-## 模块优化
+## 模块修复
 
-- `write_node` 写入前先读回当前值；目标值与当前值相同时直接跳过，不再重复写 sysfs。减少无意义唤醒和日志噪声，`action.sh` 的还原路径同步生效。
-- 配置自检：`enabled`、`mode`、`level`、`threshold`、`poll`、`log_lines`、`gpu_devices` 等键出现非法值或越界值时，回退到安全默认值，并在 `service.log` 记录键名和回退值，不再静默忽略。
-- 停止/卸载响应更快：轮询 sleep 分片从最长 10 秒缩短到 5 秒，停用、卸载或收到停止信号后最多 5 秒进入还原流程。
+- 新增 `drift_repair`（默认开启）：检测到 ROM / 性能服务把 `scaling_max_freq`、GPU `max_freq` 抬回更高值时，下一轮自动补写目标；只补高、不补低，系统已经压得更低时不反向抬高。
+- 漂移修复覆盖 CPU 与 GPU；同一组漂移只记录一次，避免每分钟刷 `service.log`。
+- 兼容 `scaling_max_freq` 被 ROM 改成 `0444` 的机型：普通写失败时临时 `chmod 644`，写完恢复原权限，再记录结果。
+- governor 回退：`gov_switch=1` 时若检测到 ROM 覆盖 governor，写入 `GOVFALLBACK 1`，本服务周期内不再反复切 governor、不再重复记录 governor drift；改配置或重启后重新尝试一次。
+- min 夹紧：运行中 ROM 把 `scaling_min_freq` 抬到目标以上时，把 state 目标夹到当前 min 并补写，避免 WebUI 继续显示不可达目标。
+- 运行中配置诊断：`load_config` 每轮执行后，如果未知键 / 非法值集合发生变化，立即写 `service.log` 并去重；不再只有启动时告警。
 
 ## WebUI
 
-- 恢复页头和页脚的酷安昵称：`作者：酷安@一颗初心`，不再使用“独立开发 / 独立维护”替代。
-- 打赏二维码从裸码改为卡片式展示：暖金外框、支付宝 / 微信标识、角标、虚线分隔和“扫码支持 · 感谢你的心意”；二维码本身保持纯码，不叠加任何元素，不改变识别区域。
-- 微信打赏点按流程：先把 `wechat.png` 保存到 `Pictures/PowerBalance/PowerBalance-wechat-qr.png`，触发媒体扫描，再尝试 `weixin://scanqrcode` / `weixin://dl/scan`；微信版本不支持 scheme 时退回微信首页，并提示从相册选择刚保存的二维码。
-- 保留打赏隐私说明：二维码不含姓名、头像等个人信息；打赏不影响模块功能。
-- 版本徽标更新为 v2.7.8。
+- 版本徽标更新为 v2.7.9。
+- 新增「漂移修复」开关，默认开启；关闭后只记录 drift 日志，不补写。
+- 页头/页脚继续保留 `作者：酷安@一颗初心`。
+- 打赏二维码继续保持纯码，不含姓名、头像等个人信息。
 
 ## 兼容性
 
 - 没有新增机型判断，没有写死 OnePlus / 高通路径；CPU 继续按 `cpufreq/policy*` 自动发现，GPU 继续按 `devfreq/*` 自动发现。
 - `kgsl-busmon` 等 `*bus*` 节点继续排除，不会被限频。
 - 白名单、备份还原顺序、GPU 原子回滚和 WALT 只降不升逻辑保持不变。
+- `customize.sh` 升级迁移会给旧配置补 `drift_repair=1`。
 
 ## 验证
 
-- 模块回归：**40/40 通过**（新增 T29 非法配置告警、T30 相同目标值跳过写入）。
-- WebUI 回归：**139/139 通过**。
+- 模块回归：**43/43 通过**（新增 T31 漂移修复、T32 governor 回退、T33 min 夹紧）。
+- WebUI 回归：**140/140 通过**。
 - `dash -n`：service / action / customize / uninstall 全部通过。
 - 成品包 `unzip -t`：通过。
+- 真机：OnePlus Ace 3 Pro（PJX110 / Android 16 / Magisk 31.1）与 OnePlus 7 Pro（GM1911 / Android 17 / Magisk 31.1）均已刷入 v2.7.9 / versionCode 21 并重启；服务正常启动，`drift_repair=1`。
 
 ## 成品
 
-- 文件：`power-balance-magisk-v2.7.8.zip`
-- 大小：71,148 bytes
-- SHA256：`fe701f7508c406f15d928219d0d4f395ec6daf5a9372298c98b253a73981ea94`
+- 文件：`power-balance-magisk-v2.7.9.zip`
+- 大小：72,052 bytes
+- SHA256：`e0ee43a86e2d4d832ba1268f5e7184cb872678fbc25f04cbaf7ce5ff2b5f8192`
 
 ## 说明
 
-v2.7.7 的实机验证结论继续有效；v2.7.8 本轮改动集中在写入去重、配置告警、停止响应和 WebUI，尚未重新真机刷入。建议先在本机确认可用，再上传 GitHub / 创建 Release。
+Ace 3 Pro 上 `gov_switch=1` 仍会被 ColorOS 拉回 `walt`，v2.7.9 已按设计回退为“只降频”，没有再反复切 governor；CPU/GPU 上限保持在模块目标值。
+
+OnePlus 7 Pro 上 GPU 漂移修复已实际生效（`585000000 -> 345000000`），CPU 受 ROM 把 `scaling_min_freq` 抬高影响，部分目标不可达时会夹到 min 或记录 `below-target`，不再把无效值当成已生效。
