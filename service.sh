@@ -69,6 +69,7 @@ reset_config() {
   CFG_CORE_OFF=0
   CFG_SCREEN_OFF_SAVE=0
   CFG_GOV_SWITCH=0
+  CFG_DRIFT_REPAIR=1
   CFG_THERMAL=1
   CFG_BATT_BOOST=1
   CFG_GPU_SAVE=1
@@ -82,6 +83,26 @@ reset_config() {
 
 config_warn() {
   CFG_WARNINGS="$CFG_WARNINGS $1"
+}
+
+# 运行中配置诊断：只有“未知键 / 非法值”集合变化时才写日志，避免每轮刷屏。
+# v2.7.9 修复：以前只在启动时打印一次，运行中改坏配置会静默回退。
+CFG_DIAG_LAST=''
+log_config_diag() {
+  cd_diag=""
+  [ -n "$UNKNOWN_KEYS" ] && cd_diag="unknown:$UNKNOWN_KEYS"
+  [ -n "$CFG_WARNINGS" ] && cd_diag="$cd_diag invalid:$CFG_WARNINGS"
+  if [ "$cd_diag" = "$CFG_DIAG_LAST" ]; then
+    return 0
+  fi
+  if [ -n "$UNKNOWN_KEYS" ]; then
+    log "config: ignored unknown key(s):$UNKNOWN_KEYS"
+  fi
+  if [ -n "$CFG_WARNINGS" ]; then
+    log "config: invalid value(s) fell back to safe defaults:$CFG_WARNINGS"
+  fi
+  CFG_DIAG_LAST=$cd_diag
+  return 0
 }
 
 load_config() {
@@ -131,6 +152,9 @@ load_config() {
         case "$val" in 0|1) CFG_SCREEN_OFF_SAVE=$val ;; esac ;;
       gov_switch)
         case "$val" in 0|1) CFG_GOV_SWITCH=$val ;; esac ;;
+      drift_repair)
+        # 1=系统把 max_freq 改回更高时自动补写（只补高不补低）；0=只记录。
+        case "$val" in 0|1) CFG_DRIFT_REPAIR=$val ;; esac ;;
       thermal_boost)
         case "$val" in 0|1) CFG_THERMAL=$val ;; esac ;;
       batt_boost)
@@ -235,6 +259,37 @@ write_node() {
     return 0
   fi
   log "write failed: $wp (target value: $wv)"
+  return 1
+}
+
+# 漂移修复专用写入口：只用于把被 ROM/性能服务抬高的 max_freq 补写回目标。
+# 某些 ROM 会把节点改成 0444；先尝试普通写，失败再临时 chmod 644，
+# 写完恢复原权限。只补高不补低，绝不把已更低的系统限制抬高。
+repair_node() {
+  rp=$1
+  rv=$2
+  if ! whitelisted "$rp"; then
+    return 1
+  fi
+  rcur=$(node_get "$rp" 2>/dev/null | tr -d ' \t\r')
+  [ -n "$rcur" ] && [ "$rcur" = "$rv" ] && return 0
+  if printf '%s\n' "$rv" > "$rp" 2>/dev/null; then
+    return 0
+  fi
+  rmode=$(stat -c '%a' "$rp" 2>/dev/null)
+  case "$rmode" in
+    ''|644) ;;
+    *)
+      if chmod 644 "$rp" 2>/dev/null; then
+        if printf '%s\n' "$rv" > "$rp" 2>/dev/null; then
+          chmod "$rmode" "$rp" 2>/dev/null
+          return 0
+        fi
+        chmod "$rmode" "$rp" 2>/dev/null
+      fi
+      ;;
+  esac
+  log "drift repair write failed: $rp (target $rv)"
   return 1
 }
 
@@ -716,6 +771,25 @@ config_signature() {
 
 # 状态文件：第 1 行 pid，第 2 行档位，第 3 行起每行 "policyN 目标频率"
 # （第 3 行起用于全量漂移检测）
+# GOV_FALLBACK=1 时额外写 "GOVFALLBACK 1"：说明该 ROM 会覆盖 governor，
+# 本会话后续只降频、不再反复切调度器。重启或配置变化后重新尝试一次。
+
+GOV_FALLBACK=0
+mark_gov_fallback() {
+  [ -f "$STATE" ] || return 0
+  grep -q '^GOVFALLBACK 1$' "$STATE" 2>/dev/null && return 0
+  printf 'GOVFALLBACK 1\n' >> "$STATE" 2>/dev/null
+  return 0
+}
+
+# 运行中 ROM 把 scaling_min_freq 抬到目标以上时，原目标已不可达。
+# 把 state 里的目标改为当前 min，保证 WebUI/漂移检测看到的是可执行值。
+update_state_target() {
+  [ -f "$STATE" ] || return 0
+  awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS=" "} $1==k{$2=v} {print}' "$STATE" > "$STATE.tmp" 2>/dev/null \
+    && mv -f "$STATE.tmp" "$STATE" 2>/dev/null
+  return 0
+}
 
 set_state() { # $1=level $2=多行 "<key> target" 文本（末尾自带换行）；$APPLY_FLAGS 非空时追加标志行
   # 原子写入（tmp + mv），避免 action.sh/WebUI 读到写了一半的状态文件
@@ -727,6 +801,9 @@ set_state() { # $1=level $2=多行 "<key> target" 文本（末尾自带换行）
     fi
     if [ -n "$APPLY_SIG" ]; then
       printf 'APPLY %s\n' "$APPLY_SIG"
+    fi
+    if [ "$GOV_FALLBACK" = "1" ]; then
+      printf 'GOVFALLBACK 1\n'
     fi
   } > "$STATE.tmp" 2>/dev/null && mv -f "$STATE.tmp" "$STATE" 2>/dev/null
   return 0
@@ -977,7 +1054,7 @@ apply_level() {
     # 切调度器会改变 CPU 升频节奏，重负载场景（游戏/相机）反而容易卡顿。
     ag=$(node_get "$pd/scaling_available_governors")
     gov=""
-    if [ "$CFG_GOV_SWITCH" = "1" ]; then
+    if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$GOV_FALLBACK" != "1" ]; then
       gov=$(expected_governor "$lvl" "$ag")
     fi
     if [ -n "$gov" ]; then
@@ -1173,6 +1250,9 @@ EOF
 # ---------- 决策 ----------
 decide_and_apply() {
   load_config
+  log_config_diag
+  GOV_FALLBACK=0
+  [ -f "$STATE" ] && grep -q '^GOVFALLBACK 1$' "$STATE" 2>/dev/null && GOV_FALLBACK=1
   BAT_LEVEL=''
   BAT_TEMP=''
   BAT_CHARGING=0
@@ -1330,6 +1410,7 @@ decide_and_apply() {
     elif [ "$(saver_level)" != "$eff_level" ] || [ "$gpu_mismatch" = "1" ] \
       || [ "$st_sig" != "$cur_sig" ]; then
       if [ "$st_sig" != "$cur_sig" ]; then
+        GOV_FALLBACK=0
         log "apply config changed; re-applying from originals"
       else
         log "config changed; re-applying from originals"
@@ -1337,17 +1418,26 @@ decide_and_apply() {
       restore_all
       apply_level "$eff_level"
     else
-      # 全量漂移检测（仅记日志，不回写）：逐集群比对生效值与当时写入的目标，
-      # 回写会跟温控打架，所以只把「被覆盖」这件事暴露出来。
+      # 全量漂移检测：默认只记日志；drift_repair=1 时对“被 ROM 抬高”的
+      # max_freq 做补写。只补高不补低——系统已经压得更低时不反向抬高，
+      # 避免和省电目标/温控打架。
       set -- $(tail -n +3 "$STATE" 2>/dev/null)
       dmsg=''
+      drepaired=''
+      dclamped=''
+      dblocked=''
       while [ $# -ge 2 ]; do
         dpol=$1
         dtgt=$2
         shift 2
+        case "$dtgt" in
+          ''|*[!0-9]*) continue ;;
+        esac
         case "$dpol" in
           policy[0-9]*)
-            dcur=$(node_get "$SYS_ROOT/devices/system/cpu/cpufreq/$dpol/scaling_max_freq" | tr -d ' \t\r')
+            dp="$SYS_ROOT/devices/system/cpu/cpufreq/$dpol/scaling_max_freq"
+            dmin=$(node_get "$SYS_ROOT/devices/system/cpu/cpufreq/$dpol/scaling_min_freq" 2>/dev/null | tr -d ' \t\r')
+            dcur=$(node_get "$dp" 2>/dev/null | tr -d ' \t\r')
             ;;
           gpu:*)
             gdev=${dpol#gpu:}
@@ -1355,29 +1445,76 @@ decide_and_apply() {
             if [ ! -r "${gdp}max_freq" ]; then
               continue
             fi
-            dcur=$(node_get "${gdp}max_freq" | tr -d ' \t\r')
+            dp="${gdp}max_freq"
+            dcur=$(node_get "$dp" 2>/dev/null | tr -d ' \t\r')
+            dmin=$(node_get "${gdp}min_freq" 2>/dev/null | tr -d ' \t\r')
             ;;
           *) continue ;;
         esac
         case "$dcur" in
           ''|*[!0-9]*) continue ;;
         esac
-        if [ "$dcur" != "$dtgt" ]; then
-          dmsg="$dmsg $dpol max=$dcur target=$dtgt;"
+        [ "$dcur" = "$dtgt" ] && continue
+        if [ "$dcur" -gt "$dtgt" ] 2>/dev/null; then
+          # ROM 把上限抬高了：先检查是否被当前 min_freq 顶住，避免写非法值。
+          case "$dmin" in
+            [0-9]*)
+              if [ "$dtgt" -lt "$dmin" ] 2>/dev/null; then
+                # 目标低于当前 min，已经不可达。开启修复时把目标夹到 min，
+                # 并同步 state；只记录 blocked 会让 WebUI 继续显示假目标。
+                if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
+                  if repair_node "$dp" "$dmin"; then
+                    update_state_target "$dpol" "$dmin"
+                    dclamped="$dclamped $dpol:$dtgt->$dmin(min);"
+                  else
+                    dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
+                  fi
+                else
+                  dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
+                fi
+                continue
+              fi
+              ;;
+          esac
+          if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
+            if repair_node "$dp" "$dtgt"; then
+              drepaired="$drepaired $dpol:$dcur->$dtgt"
+            else
+              dblocked="$dblocked $dpol:$dcur->$dtgt;"
+            fi
+          else
+            dmsg="$dmsg $dpol max=$dcur target=$dtgt;"
+          fi
+        else
+          # ROM 压得比目标更低：保持，不反向抬高。
+          dmsg="$dmsg $dpol max=$dcur below-target=$dtgt;"
         fi
       done
-      # governor 漂移：只记日志，不回写。部分 ROM 的 walt/性能服务会在
-      # 模块写入后把 governor 改回去；强行回写会跟系统策略打架，先暴露。
-      if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$eff_level" != "light" ]; then
+      # governor 漂移：部分 ROM 的 walt/性能服务会在模块写入后改回去。
+      # 首次检测到就回退为“只降频”，本会话不再反复切调度器；重启或改配置后重试。
+      if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$eff_level" != "light" ] && [ "$GOV_FALLBACK" != "1" ]; then
+        gfound=0
         for gpol in $(policy_list); do
           gpd="$SYS_ROOT/devices/system/cpu/cpufreq/$gpol"
           gag=$(node_get "$gpd/scaling_available_governors")
           gegov=$(expected_governor "$eff_level" "$gag")
           [ -n "$gegov" ] || continue
           gcur=$(node_get "$gpd/scaling_governor" | tr -d ' \t\r')
-          [ "$gcur" = "$gegov" ] || dmsg="$dmsg gov:$gpol=$gcur->$gegov;"
+          if [ "$gcur" != "$gegov" ]; then
+            dmsg="$dmsg gov:$gpol=$gcur->$gegov;"
+            gfound=1
+          fi
         done
+        if [ "$gfound" = "1" ]; then
+          GOV_FALLBACK=1
+          mark_gov_fallback
+          log "gov: ROM override detected; frequency-only mode for this session (no repeated retry)"
+          dmsg="$dmsg gov-fallback;"
+        fi
       fi
+      [ -n "$drepaired" ] && dmsg="$dmsg repaired:$drepaired;"
+      [ -n "$dclamped" ] && dmsg="$dmsg clamped:$dclamped;"
+      [ -n "$dblocked" ] && dmsg="$dmsg blocked:$dblocked;"
       if [ -n "$dmsg" ]; then
         log_drift "drift:$dmsg (ROM override?)"
       fi
@@ -1422,13 +1559,8 @@ sleep_chunked() {
 
 # ---------- 主循环 ----------
 load_config
-log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}]"
-if [ -n "$UNKNOWN_KEYS" ]; then
-  log "config: ignored unknown key(s):$UNKNOWN_KEYS"
-fi
-if [ -n "$CFG_WARNINGS" ]; then
-  log "config: invalid value(s) fell back to safe defaults:$CFG_WARNINGS"
-fi
+log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH drift_repair=$CFG_DRIFT_REPAIR gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}]"
+log_config_diag
 NEXT_SLEEP=$CFG_POLL
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
   decide_and_apply
