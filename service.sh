@@ -262,9 +262,40 @@ write_node() {
   return 1
 }
 
+# 还原/漂移/受限节点共用：普通写失败后临时改 644，写完恢复原权限。
+# 不在这里打日志，由调用方区分“还原”“漂移修复”和“施加限制”。
+WNC_USED_CHMOD=0
+write_node_chmod() {
+  wp=$1
+  wv=$2
+  WNC_USED_CHMOD=0
+  if ! whitelisted "$wp"; then
+    return 1
+  fi
+  wcur=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  wv_cmp=$(printf '%s' "$wv" | tr -d ' \t\r')
+  if [ -n "$wcur" ] && [ "$wcur" = "$wv_cmp" ]; then
+    return 0
+  fi
+  if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    return 0
+  fi
+  wmode=$(stat -c '%a' "$wp" 2>/dev/null)
+  case "$wmode" in
+    ''|644) return 1 ;;
+  esac
+  chmod 644 "$wp" 2>/dev/null || return 1
+  if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    chmod "$wmode" "$wp" 2>/dev/null
+    WNC_USED_CHMOD=1
+    return 0
+  fi
+  chmod "$wmode" "$wp" 2>/dev/null
+  return 1
+}
+
 # 漂移修复专用写入口：只用于把被 ROM/性能服务抬高的 max_freq 补写回目标。
-# 某些 ROM 会把节点改成 0444；先尝试普通写，失败再临时 chmod 644，
-# 写完恢复原权限。只补高不补低，绝不把已更低的系统限制抬高。
+# 只补高不补低，绝不把已更低的系统限制抬高。
 repair_node() {
   rp=$1
   rv=$2
@@ -273,22 +304,9 @@ repair_node() {
   fi
   rcur=$(node_get "$rp" 2>/dev/null | tr -d ' \t\r')
   [ -n "$rcur" ] && [ "$rcur" = "$rv" ] && return 0
-  if printf '%s\n' "$rv" > "$rp" 2>/dev/null; then
+  if write_node_chmod "$rp" "$rv"; then
     return 0
   fi
-  rmode=$(stat -c '%a' "$rp" 2>/dev/null)
-  case "$rmode" in
-    ''|644) ;;
-    *)
-      if chmod 644 "$rp" 2>/dev/null; then
-        if printf '%s\n' "$rv" > "$rp" 2>/dev/null; then
-          chmod "$rmode" "$rp" 2>/dev/null
-          return 0
-        fi
-        chmod "$rmode" "$rp" 2>/dev/null
-      fi
-      ;;
-  esac
   log "drift repair write failed: $rp (target $rv)"
   return 1
 }
@@ -324,7 +342,7 @@ backup_node() {
 }
 
 # 按安全顺序还原全部备份：governor -> max -> min -> hispeed -> online。
-# 还原也走 write_node（白名单同样生效）。
+# 还原优先走 write_node_chmod：0444 节点会临时 chmod，写完恢复原权限；
 # 写失败的备份文件保留，等下一轮轮询或下次开机自愈重试；
 # 只有全部成功才清空 backup 与 state，保证"所有改动可逆"成立。
 restore_all() {
@@ -347,8 +365,17 @@ restore_all() {
         rm -f "$bf"
         continue
       fi
-      if write_node "$p" "$v"; then
-        log "restored $p=$v"
+      if write_node_chmod "$p" "$v"; then
+        # 写成功后立刻回读：部分 ROM 会在写入后几毫秒内再次夹紧，
+        # 回读能让日志反映真实结果，而不是只信 write() 返回值。
+        rback=$(node_get "$p" 2>/dev/null | tr -d ' \t\r')
+        if [ -n "$rback" ] && [ "$rback" != "$v" ]; then
+          log "restored $p=$v readback=$rback (ROM clamped after write)"
+        elif [ "$WNC_USED_CHMOD" = "1" ]; then
+          log "restored $p=$v (chmod fallback)"
+        else
+          log "restored $p=$v"
+        fi
         rm -f "$bf"
       else
         RA_FAIL=1
@@ -379,17 +406,19 @@ pick_freq() {
   hwmin=$(node_get "$pd/cpuinfo_min_freq")
   hwmax=$(node_get "$pd/cpuinfo_max_freq")
   cur_max=$(node_get "$pd/scaling_max_freq")
-  # base 优先取当前生效上限（scaling_max_freq）：ROM 温控/厂商守护可能已把它
-  # 压低，若以 cpuinfo_max_freq 为基准，算出的目标会把温控压过的频率重新抬高，
-  # 省电反而变成放开限制。读不到再退回 cpuinfo_max_freq。
-  base=$cur_max
+  # base 取硬件上限，保证同一档位的“原始目标”稳定：ROM 动态压低
+  # scaling_max_freq 时只影响本轮 eff（实际写入），不会把目标越算越低。
+  # 读不到硬件上限才退回当前 max。
+  base=$hwmax
   case "$base" in
-    ''|*[!0-9]*) base=$hwmax ;;
+    ''|*[!0-9]*) base=$cur_max ;;
   esac
   case "$base" in
     ''|*[!0-9]*) echo ""; return 1 ;;
   esac
-  want=$(( base * pct / 100 ))
+  # 先除后乘，避免 32 位 shell 下 585000000*70 这类中间值溢出。
+  # 对正整数，结果与 floor(base*pct/100) 等价。
+  want=$(( base / 100 * pct + (base % 100) * pct / 100 ))
   av=$(node_get "$pd/scaling_available_frequencies")
   # 可用频率列表必须非空且全是数字才做精确选档
   av_ok=1
@@ -514,10 +543,6 @@ pick_gpu_freq() {
   case "$base" in
     ''|*[!0-9]*) base=$(node_get "${gd}cur_freq") ;;
   esac
-  case "$base" in
-    ''|*[!0-9]*) echo ""; return 1 ;;
-  esac
-  want=$(( base * pct / 100 ))
   av=$(node_get "${gd}available_frequencies")
   av_ok=1
   if [ -z "$av" ]; then
@@ -529,6 +554,18 @@ pick_gpu_freq() {
       esac
     done
   fi
+  # 有可用频率表时，以表内最高档作为硬件上限，避免当前 max 被 ROM 压低后
+  # 同一档位反复按更低 base 重算，目标越走越低。实际写入仍受当前 max 限制。
+  if [ "$av_ok" = "1" ]; then
+    for f in $av; do
+      [ "$f" -gt "$base" ] 2>/dev/null && base=$f
+    done
+  fi
+  case "$base" in
+    ''|*[!0-9]*) echo ""; return 1 ;;
+  esac
+  # 先除后乘，避免 32 位 shell 下 GPU 频率乘法溢出。
+  want=$(( base / 100 * pct + (base % 100) * pct / 100 ))
   if [ "$av_ok" != "1" ]; then
     # 没有可用频率表时，extreme 的 0% 目标不能直接写成 0（部分 GPU
     # devfreq 没有 available_frequencies，写 0 会把 min/max 一起压成
@@ -771,6 +808,9 @@ config_signature() {
 
 # 状态文件：第 1 行 pid，第 2 行档位，第 3 行起每行 "policyN 目标频率"
 # （第 3 行起用于全量漂移检测）
+# 注意：这里保存的是“原始目标”，不是被 ROM 动态 min/max 夹后的实际值。
+# 实际写入值可能因当前 min 更高或 max 更低而不同；不能把动态 min 写回这里，
+# 否则目标会随着 ROM 调整一路棘轮，最后丢掉原始 balanced 目标。
 # GOV_FALLBACK=1 时额外写 "GOVFALLBACK 1"：说明该 ROM 会覆盖 governor，
 # 本会话后续只降频、不再反复切调度器。重启或配置变化后重新尝试一次。
 
@@ -782,16 +822,7 @@ mark_gov_fallback() {
   return 0
 }
 
-# 运行中 ROM 把 scaling_min_freq 抬到目标以上时，原目标已不可达。
-# 把 state 里的目标改为当前 min，保证 WebUI/漂移检测看到的是可执行值。
-update_state_target() {
-  [ -f "$STATE" ] || return 0
-  awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS=" "} $1==k{$2=v} {print}' "$STATE" > "$STATE.tmp" 2>/dev/null \
-    && mv -f "$STATE.tmp" "$STATE" 2>/dev/null
-  return 0
-}
-
-set_state() { # $1=level $2=多行 "<key> target" 文本（末尾自带换行）；$APPLY_FLAGS 非空时追加标志行
+set_state() { # $1=level $2=多行 "<key> 目标频率" 文本（末尾自带换行）；$APPLY_FLAGS 非空时追加标志行
   # 原子写入（tmp + mv），避免 action.sh/WebUI 读到写了一半的状态文件
   {
     printf '%s\n%s\n%s' "$$" "$1" "$2"
@@ -1003,23 +1034,24 @@ apply_level() {
         ;;
     esac
     if [ "$lvl" = "extreme" ]; then
-      target=$(pick_freq "$pd" 0)
+      desired=$(pick_freq "$pd" 0)
     else
-      target=$(pick_freq "$pd" "$pct")
+      desired=$(pick_freq "$pd" "$pct")
     fi
-    if [ -z "$target" ]; then
+    if [ -z "$desired" ]; then
       log "skip $pol (no usable freq info)"
       continue
     fi
-    case "$target" in
+    case "$desired" in
       approx:*)
-        target=${target#approx:}
+        desired=${desired#approx:}
         log "freq list missing for $pol, using approx target"
         ;;
     esac
 
     hwmin=$(node_get "$pd/cpuinfo_min_freq")
     cur_min=$(node_get "$pd/scaling_min_freq")
+    cur_max=$(node_get "$pd/scaling_max_freq")
 
     # 先备份原始 max，再动 min / 调度器。否则 max 备份失败时，min 已经被
     # 压低、却没有 max 备份和 state 记录，会留下半套改动。
@@ -1042,13 +1074,36 @@ apply_level() {
       esac
     fi
 
-    # max 不得低于当前有效 min 与硬件下限
-    case "$cur_min" in
-      [0-9]*) [ "$target" -lt "$cur_min" ] 2>/dev/null && target=$cur_min ;;
-    esac
+    # 原始目标只受硬件下限约束。ROM 的 scaling_min_freq 是动态策略值，
+    # 不能拿它覆盖 desired，否则 state 会随着 ROM 调整一路棘轮。
     case "$hwmin" in
-      [0-9]*) [ "$target" -lt "$hwmin" ] 2>/dev/null && target=$hwmin ;;
+      [0-9]*) [ "$desired" -lt "$hwmin" ] 2>/dev/null && desired=$hwmin ;;
     esac
+
+    # 实际写入值：不高于当前 max（不改高 ROM 已经压低的限制），
+    # 若目标低于当前 min，则写到 min；如果当前 max 已经低于 min，
+    # 保持更低的 max，绝不为了“夹到 min”反而把频率抬高。
+    eff=$desired
+    case "$cur_max" in
+      [0-9]*) [ "$cur_max" -lt "$eff" ] 2>/dev/null && eff=$cur_max ;;
+    esac
+    case "$cur_min" in
+      [0-9]*)
+        if [ "$eff" -lt "$cur_min" ] 2>/dev/null; then
+          case "$cur_max" in
+            [0-9]*)
+              if [ "$cur_max" -lt "$cur_min" ] 2>/dev/null; then
+                eff=$cur_max
+              else
+                eff=$cur_min
+              fi
+              ;;
+            *) eff=$cur_min ;;
+          esac
+        fi
+        ;;
+    esac
+    [ "$eff" = "$desired" ] || log "target $pol: desired=$desired effective=$eff (min=$cur_min max=$cur_max)"
 
     # 调度器：仅 gov_switch=1 时才切换。默认不动调度器——降频已经够省，
     # 切调度器会改变 CPU 升频节奏，重负载场景（游戏/相机）反而容易卡顿。
@@ -1069,13 +1124,15 @@ apply_level() {
       fi
     fi
 
-    # 记录本集群目标（max 已在上方备份，仅当写入成功供漂移检测比对）
-    if ! write_node "$pd/scaling_max_freq" "$target"; then
-      log "cpu write failed: $pol (max=$target); rolling back CPU"
+    # 记录原始目标；实际写入值可因 ROM 当前 min/max 低/高而不同。
+    # 漂移检测拿 desired 比对，才能在 ROM 放宽限制后回到原始 balanced 目标。
+    if ! write_node_chmod "$pd/scaling_max_freq" "$eff"; then
+      log "cpu write failed: $pol (desired=$desired effective=$eff); rolling back CPU"
       CPU_FAIL=1
       break
     fi
-    PAIRS="$PAIRS$pol $target
+    [ "$WNC_USED_CHMOD" = "1" ] && log "cpu $pol max=$eff (chmod fallback)"
+    PAIRS="$PAIRS$pol $desired
 "
 
     # walt hispeed：balanced/extreme 且该 policy 仍在用 walt 时同步压低。
@@ -1087,9 +1144,9 @@ apply_level() {
       hcur=$(node_get "$pd/walt/hispeed_freq" | tr -d ' \t\r')
       case "$hcur" in
         [0-9]*)
-          if [ "$target" -lt "$hcur" ] 2>/dev/null; then
+          if [ "$desired" -lt "$hcur" ] 2>/dev/null; then
             if backup_node "$pd/walt/hispeed_freq"; then
-              write_node "$pd/walt/hispeed_freq" "$target"
+              write_node "$pd/walt/hispeed_freq" "$desired"
             fi
           fi
           ;;
@@ -1172,10 +1229,32 @@ apply_level() {
         esac
       fi
       gmin_now=$(node_get "${gdir}min_freq")
-      case "$gmin_now" in
-        [0-9]*) [ "$gtarget" -lt "$gmin_now" ] 2>/dev/null && gtarget=$gmin_now ;;
+      gmax_now=$(node_get "${gdir}max_freq")
+      gdesired=$gtarget
+      # 原始目标只受当前 GPU 最低档约束；实际写入先保证不抬高当前 max，
+      # 再处理 min 高于目标的情况。state 里保存 gdesired，不保存夹后的值。
+      geff=$gdesired
+      case "$gmax_now" in
+        [0-9]*) [ "$gmax_now" -lt "$geff" ] 2>/dev/null && geff=$gmax_now ;;
       esac
-      GPU_TODO="$GPU_TODO$gdir $gtarget
+      case "$gmin_now" in
+        [0-9]*)
+          if [ "$geff" -lt "$gmin_now" ] 2>/dev/null; then
+            case "$gmax_now" in
+              [0-9]*)
+                if [ "$gmax_now" -lt "$gmin_now" ] 2>/dev/null; then
+                  geff=$gmax_now
+                else
+                  geff=$gmin_now
+                fi
+                ;;
+              *) geff=$gmin_now ;;
+            esac
+          fi
+          ;;
+      esac
+      [ "$geff" = "$gdesired" ] || log "gpu $gname: desired=$gdesired effective=$geff (min=$gmin_now max=$gmax_now)"
+      GPU_TODO="$GPU_TODO$gdir $gdesired $geff
 "
       GPU_BACKED="$GPU_BACKED$gdir
 "
@@ -1183,19 +1262,18 @@ apply_level() {
     # 逐个写入；失败则回滚（含 extreme 先写过的 min_freq）
     GPU_FAIL=0
     GPU_OK=0
-    while IFS= read -r gl; do
-      [ -n "$gl" ] || continue
-      gd=${gl%% *}
-      gt=${gl#* }
+    while IFS=' ' read -r gd gwant geff; do
+      [ -n "$gd" ] || continue
       gname=${gd%/}
       gname=${gname##*/}
-      if write_node "${gd}max_freq" "$gt"; then
-        PAIRS="${PAIRS}gpu:$gname $gt
+      if write_node_chmod "${gd}max_freq" "$geff"; then
+        PAIRS="${PAIRS}gpu:$gname $gwant
 "
+        [ "$WNC_USED_CHMOD" = "1" ] && log "gpu $gname max=$geff (chmod fallback)"
         GPU_OK=$((GPU_OK + 1))
       else
         GPU_FAIL=1
-        log "gpu write failed: $gname"
+        log "gpu write failed: $gname (desired=$gwant effective=$geff)"
         break
       fi
     done <<EOF
@@ -1210,7 +1288,7 @@ EOF
           [ -f "$bf" ] || continue
           p=$(sed -n '1p' "$bf" 2>/dev/null)
           v=$(sed -n '2p' "$bf" 2>/dev/null)
-          if [ -n "$p" ] && [ -n "$v" ] && write_node "$p" "$v" >/dev/null 2>&1; then
+          if [ -n "$p" ] && [ -n "$v" ] && write_node_chmod "$p" "$v" >/dev/null 2>&1; then
             rm -f "$bf"
           fi
         done
@@ -1456,18 +1534,22 @@ decide_and_apply() {
         esac
         [ "$dcur" = "$dtgt" ] && continue
         if [ "$dcur" -gt "$dtgt" ] 2>/dev/null; then
-          # ROM 把上限抬高了：先检查是否被当前 min_freq 顶住，避免写非法值。
+          # ROM 把上限抬高了：先检查是否被当前 min 顶住。
           case "$dmin" in
             [0-9]*)
               if [ "$dtgt" -lt "$dmin" ] 2>/dev/null; then
-                # 目标低于当前 min，已经不可达。开启修复时把目标夹到 min，
-                # 并同步 state；只记录 blocked 会让 WebUI 继续显示假目标。
+                # 目标低于当前 min，已经不可达。只把当前 max 压到 min；
+                # 如果当前 max 已经低于 min，绝不反向抬高。
+                # state 保留原始 dtgt，等 ROM 放宽 min 后还能回到原目标。
                 if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
-                  if repair_node "$dp" "$dmin"; then
-                    update_state_target "$dpol" "$dmin"
-                    dclamped="$dclamped $dpol:$dtgt->$dmin(min);"
+                  if [ "$dcur" -gt "$dmin" ] 2>/dev/null; then
+                    if repair_node "$dp" "$dmin"; then
+                      dclamped="$dclamped $dpol:$dtgt->$dmin(min);"
+                    else
+                      dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
+                    fi
                   else
-                    dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
+                    dblocked="$dblocked $dpol:target=$dtgt<min=$dmin(max=$dcur);"
                   fi
                 else
                   dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
@@ -1501,7 +1583,8 @@ decide_and_apply() {
           [ -n "$gegov" ] || continue
           gcur=$(node_get "$gpd/scaling_governor" | tr -d ' \t\r')
           if [ "$gcur" != "$gegov" ]; then
-            dmsg="$dmsg gov:$gpol=$gcur->$gegov;"
+            # 这里只是检测到 ROM 覆盖，并没有写入；不要写成 "walt->conservative"。
+            dmsg="$dmsg gov:$gpol=$gcur expected=$gegov;"
             gfound=1
           fi
         done

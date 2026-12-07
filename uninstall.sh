@@ -56,6 +56,32 @@ write_node() {
   return 1
 }
 
+# 还原专用：普通写失败后临时 chmod 644，写完恢复原权限。
+WNC_USED_CHMOD=0
+write_node_chmod() {
+  wp=$1
+  wv=$2
+  WNC_USED_CHMOD=0
+  if ! whitelisted "$wp"; then
+    return 1
+  fi
+  if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    return 0
+  fi
+  wmode=$(stat -c '%a' "$wp" 2>/dev/null)
+  case "$wmode" in
+    ''|644) return 1 ;;
+  esac
+  chmod 644 "$wp" 2>/dev/null || return 1
+  if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    chmod "$wmode" "$wp" 2>/dev/null
+    WNC_USED_CHMOD=1
+    return 0
+  fi
+  chmod "$wmode" "$wp" 2>/dev/null
+  return 1
+}
+
 esc_path() {
   printf '%s' "$1" | tr '/' '_'
 }
@@ -81,8 +107,17 @@ restore_all() {
         rm -f "$bf"
         continue
       fi
-      if write_node "$p" "$v"; then
-        log "restored $p=$v"
+      if write_node_chmod "$p" "$v"; then
+        # 写成功后立刻回读：部分 ROM 会在写入后几毫秒内再次夹紧，
+        # 回读能让日志反映真实结果，而不是只信 write() 返回值。
+        rback=$(node_get "$p" 2>/dev/null | tr -d ' \t\r')
+        if [ -n "$rback" ] && [ "$rback" != "$v" ]; then
+          log "restored $p=$v readback=$rback (ROM clamped after write)"
+        elif [ "$WNC_USED_CHMOD" = "1" ]; then
+          log "restored $p=$v (chmod fallback)"
+        else
+          log "restored $p=$v"
+        fi
         rm -f "$bf"
       else
         RA_FAIL=1

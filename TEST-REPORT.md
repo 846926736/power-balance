@@ -1,60 +1,73 @@
-# 续航天平 PowerBalance v2.7.9 测试报告
+# 续航天平 PowerBalance v2.7.10 测试报告
 
 ## 版本
 
-- 版本：v2.7.9
-- versionCode：21
-- 基线：v2.7.8 / versionCode 20
+- 版本：v2.7.10
+- versionCode：22
+- 基线：v2.7.9 / versionCode 21
 
 ## 本次改动
 
-- 新增 `drift_repair`（默认 1）：检测到 CPU `scaling_max_freq` / GPU `max_freq` 被 ROM 抬回更高值时补写目标，只补高不补低；同一组漂移日志去重。
-- `repair_node`：兼容 `0444` 节点，普通写失败时临时 `chmod 644`，写完恢复原权限；失败记录 `drift repair write failed`。
-- governor 回退：`gov_switch=1` 且检测到 ROM 覆盖时写入 `GOVFALLBACK 1`，本服务周期不再反复切 governor；配置变化或重启后重试。
-- min 夹紧：目标低于当前 `scaling_min_freq` 时，将目标夹到 min、同步 state 并补写，避免 WebUI 显示不可达目标。
-- 运行中配置诊断：`log_config_diag` 在每轮 `load_config` 后比较未知键/非法值集合，变化时写日志并去重。
-- WebUI 新增「漂移修复」开关，版本徽标更新为 v2.7.9。
-- `customize.sh` 升级迁移补 `drift_repair=1`，刷入文案改为对比 v2.7.8，自检数更新为 43 / 140。
+- 删除 `update_state_target`：state 里的 `policyN 目标` 恢复为“原始目标”，不再被动态 `scaling_min_freq` 改写。
+- `apply_level` CPU 逻辑拆成 `desired` / `eff`：`desired` 只受 `cpuinfo_min_freq` 约束，`eff` 不高于当前 max；目标低于当前 min 时写 min；当前 max 已低于 min 时保持低 max，不反向抬高。
+- GPU 逻辑同样拆成 `gdesired` / `geff`，state 保存原始目标。
+- 漂移检测不再回写 state；目标低于 min 时只压当前 max 到 min 或记录 `blocked`。
+- 新增 `write_node_chmod`：`repair_node`、`restore_all`、CPU/GPU 施加限制、`action.sh`、`uninstall.sh` 共用；`0444` 节点临时 `chmod 644` 后写回并恢复原权限。
+- 还原写成功后立即回读，日志区分 `readback=... (ROM clamped after write)`、`(chmod fallback)` 和普通成功。
+- CPU `pick_freq` 优先以 `cpuinfo_max_freq` 为 base，GPU `pick_gpu_freq` 优先取 `available_frequencies` 最高档；实际写入仍受当前 max 限制。
+- 频率乘法改为先除后乘，修复 32 位 shell 下 `585000000*70` 溢出。
+- governor 漂移日志改为 `gov:policyN=当前值 expected=期望值`。
+- WebUI 版本徽标 v2.7.10；目标显示 `→ 目标`，受限时加 `· 受限`。
 
 ## 回归结果
 
-- 模块回归：**43 / 43 通过**
-  - T31：模拟 ROM 抬高 CPU/GPU max，漂移修复把 p0 / p6 / GPU 写回 state 目标，日志出现 `repaired:`。
-  - T32：模拟 ROM 把 policy0 governor 改回 `walt`，首次检测写 `GOVFALLBACK 1` 且 `gov:policy0` 只记录一次，后续轮询不重复刷。
-  - T33：模拟 ROM 把 policy0 `scaling_min_freq` 抬到目标以上，目标夹到 1500000、state 同步、日志出现 `clamped:`。
-- WebUI 回归：**140 / 140 通过**
-  - 默认版本徽标 `v2.7.9`。
-  - `drift_repair` 默认开启并正确回显。
-- `dash -n`：service / action / customize / uninstall 全部通过
-- 成品包 `unzip -t`：通过
+- 模块回归：**51 / 51 通过**
+  - T33：min 抬高时只压当前 max，原始目标保持 900000。
+  - T34：当前 max 低于 min 时保持低频 1200000，不反向抬高。
+  - T35：首次应用保留原始目标，实际写到 min（900000 / 1500000）。
+  - T36：GPU 保留原始目标，实际写到 min（400000000 / 600000000）。
+  - T37：`0444` 节点施加限制成功，写后权限恢复为 444。
+  - T38：CPU 目标按硬件上限算，实际受当前 max 限制（900000 / 1200000）。
+  - T39：GPU 目标按可用最高档算，实际受当前 max 限制（400000000 / 345000000）。
+- WebUI 回归：**143 / 143 通过**
+  - 版本徽标 v2.7.10。
+  - 目标受限标记与注释回显正确。
+- `dash -n`：service / action / customize / uninstall 全部通过。
+- 成品包 `unzip -t`：通过。
 
 ## 真机验证
 
-### OnePlus Ace 3 Pro（PJX110 / Android 16 / Magisk 31.1）
-
-- 刷入 v2.7.9 / versionCode 21，重启后服务 PID 2777。
-- 配置读取 `drift_repair=1`；state 为 `balanced`，CPU 四个 policy 与 GPU 目标写入成功。
-- `gov_switch=1` 下 ColorOS 仍把 governor 拉回 `walt`；v2.7.9 检测后写 `GOVFALLBACK 1`，日志只出现一次 `gov: ROM override detected...`，之后未再重复切 governor。
-- CPU/GPU 上限保持在 state 目标：policy0 1459200、policy2 2035200、policy5 1920000、policy7 2438400、GPU 629000000。
-
 ### OnePlus 7 Pro（GM1911 / Android 17 / Magisk 31.1）
 
-- 刷入 v2.7.9 / versionCode 21，重启后服务 PID 2087。
-- 配置读取 `drift_repair=1`；GPU 漂移修复实际生效：`585000000 -> 345000000`。
-- CPU 受 ROM 动态抬高 `scaling_min_freq` 影响：
-  - policy0 目标 1113600 被夹到当前 min 1382400，后续实际 max 1209600（低于目标，模块不反向抬高）。
-  - policy7 在 max 825600 时记录 `below-target`；在 max 2227200 / min 2227200 时目标 2131200 不可达。
-- 结论：v2.7.9 不再把“写入返回成功”当成一定生效；可修复的 GPU/CPU 漂移会补写，不可达目标会夹紧或记录 `below-target`，不会静默假装生效。
+- 通过 Magisk 安装 v2.7.10 / versionCode 22，自检输出“模块 51 项 / UI 143 项通过”，配置保留。
+- 热更新服务后单实例 PID 30285，state：
+  - `policy0 1113600`
+  - `policy4 1497600`
+  - `policy7 2131200`
+  - `gpu:2c00000.qcom,kgsl-3d0 345000000`
+- GPU 溢出修复生效：`available_frequencies` 最高 585000000，balanced 70% 目标为 345000000；修复前同一公式得到 257000000。实际 devfreq `max_freq=345000000`，与 state 目标一致。
+- CPU 目标不再被动态 min 改写：ROM 把 policy0 min/max 锁在 1209600 或 1382400 时，state 仍保留 1113600，日志记录 `blocked: policy0:target=1113600<min=...`，没有把 1113600 改成 min。
+- policy7 被 ROM 锁在 825600、低于目标 2131200 时，日志记录 `below-target`，模块不反向抬高，也不改写 state。
+- `action.sh` 停用：服务在下一轮轮询还原 devfreq 585000000 与 CPU 当前 max，backup/state 清空；重新开启后恢复单实例运行。
+- 漂移日志去重：同一组漂移在连续两轮轮询中只记录一次。
+
+### OnePlus Ace 3 Pro（PJX110 / Android 16 / Magisk 31.1）
+
+- 本轮设备未上线：`adb devices`、`adb mdns services` 只有 7 Pro；旧端点 `192.168.0.12:43109`、`192.168.0.12:5555` 均连接超时。
+- 未复刷 v2.7.10，以下为上一轮 v2.7.9 日志复核结论：
+  - 5 次启动、5 次 governor 回退、0 CPU/GPU drift、0 `RESTORE FAILED`。
+  - ColorOS 把 governor 拉回 `walt` 后，模块写入 `GOVFALLBACK 1`，之后只降频，不反复切 governor。
+- v2.7.10 未修改 governor 回退分支，也未新增机型判断；Ace 的既有路径保持。
 
 ## 成品
 
-- 文件：`power-balance-magisk-v2.7.9.zip`
-- 大小：72,052 bytes
-- SHA256：`e0ee43a86e2d4d832ba1268f5e7184cb872678fbc25f04cbaf7ce5ff2b5f8192`
+- 文件：`power-balance-magisk-v2.7.10.zip`
+- 大小：73,947 bytes
+- SHA256：`1466bb2e26d7f1716c462a749b260f09b6d1dc34c96c06c9d8435ca9cf18048a`
 
 ## 未做 / 风险
 
-- 7 Pro 的 CPU `scaling_min_freq` 由 ROM 动态调整，部分目标天然不可达；v2.7.9 选择夹紧到 min 或记录 `below-target`，没有强行下探 min，避免与 ROM 省电策略/温控互相打架。
-- `0444` 节点的 `chmod` 回退依赖 root 与 SELinux 策略；Ace 3 Pro 的部分节点即使 chmod 后仍不可写，模块会记录失败，不会谎报成功。
-- 微信打赏自动保存/扫一扫仍依赖微信版本对 `weixin://scanqrcode` / `weixin://dl/scan` 的支持；不支持时按设计退回微信首页。
-- GitHub Release 和仓库主分支的 v2.7.9 发布状态以实际上传结果为准。
+- 7 Pro 的标准重启验证未完成：系统安全策略禁止通过 ADB 执行重启、关机或强制重启；本轮通过 Magisk 安装 + 热更新服务验证。`post-fs-data.sh`、`service.sh` 启动入口相对 v2.7.9 未改，仍建议下一次手动重启后复查一次开机自愈。
+- 7 Pro 当前 backup 记录的是 ROM 锁频后的低值，不是最初高值；`0444` 高值还原只在 v2.7.9 的 action 日志中验证过，且写入后仍可能被 ROM 再次夹紧。
+- 还原回读是“写后立即回读”，能发现毫秒级夹紧；ROM 若延迟数秒再夹紧，日志仍会先显示成功，需要结合后续实际频率判断。
+- Ace 3 Pro 的 v2.7.10 实机复测未做，等设备重新开启无线调试后可补测。
