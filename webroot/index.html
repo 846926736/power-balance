@@ -508,7 +508,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.7.9</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.7.10</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -1418,7 +1418,8 @@ async function doRefresh(){
   el("tempText").textContent = /^\d+$/.test(tv) ? (parseInt(tv,10)/10).toFixed(1) + " ℃" : "—";
 
   var fv = fq ? String(fq).trim() : "";
-  /* CPU 动态显示：state 里的 policyN target = 本轮实际写入的省电上限。 */
+  /* CPU 动态显示：state 里的 policyN target = 本轮原始目标；
+     cap 是 ROM 当前实际允许的上限；目标低于 cap 时标记“受限”。 */
   var cpuTarget = {};
   if(st){
     String(st).split("\n").forEach(function(l){
@@ -1435,7 +1436,10 @@ async function doRefresh(){
       var cur = seg[0], cap = seg[1], hw = seg[2];
       var t = p[0] + "  " + fmtKHz(cur) + " / " + fmtKHz(cap);
       var tg = cpuTarget[p[0]];
-      if(tg && /^\d+$/.test(cap) && tg !== cap) t += "  → " + fmtKHz(tg);
+      if(tg && /^\d+$/.test(tg) && /^\d+$/.test(cap) && tg !== cap){
+        t += "  → 目标 " + fmtKHz(tg);
+        if(parseInt(tg,10) < parseInt(cap,10)) t += " · 受限";
+      }
       if(/^\d+$/.test(cap) && /^\d+$/.test(hw) && parseInt(cap,10) < parseInt(hw,10))
         t += "  · HW " + fmtKHz(hw);
       return t;
@@ -1445,7 +1449,7 @@ async function doRefresh(){
     el("freqText").textContent = "—";
   }
 
-  /* GPU 动态显示：state 里 gpu:<设备名> 行 = 本轮实际写入的上限。 */
+  /* GPU 动态显示：state 里 gpu:<设备名> 行 = 本轮原始目标。 */
   var gpuTarget = {};
   if(st){
     String(st).split("\n").forEach(function(l){
@@ -1467,7 +1471,8 @@ async function doRefresh(){
       t += "\n    " + fmtHz(cur) + " / " + fmtHz(max);
       var tg = gpuTarget[p[0]];
       if(tg){
-        t += "  · 上限 " + fmtHz(tg);
+        t += "  · 目标 " + fmtHz(tg);
+        if(/^\d+$/.test(max) && parseInt(tg,10) < parseInt(max,10)) t += " · 受限";
       }else if(hit && seg[1] && /^\d+$/.test(seg[1])){
         t += "  · 未限频";
       }
