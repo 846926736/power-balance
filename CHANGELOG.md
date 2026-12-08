@@ -37,7 +37,7 @@
 - `dash -n`：service / action / customize / uninstall 全部通过。
 - 成品包 `unzip -t`：通过。
 - OnePlus 7 Pro 真机：GPU 目标由溢出的 `257000000` 修正为 `345000000`，state 与 devfreq 实际值一致；CPU state 目标 `1113600 / 1497600 / 2131200`，实际 max 被 ROM 固定在更低值时只记录 `blocked`，不再改写目标。
-- OnePlus Ace 3 Pro 本轮未在线，未复刷 v2.7.10；v2.7.9 实测的 ColorOS governor 回退路径未被本次修改触碰。
+- OnePlus Ace 3 Pro 真机：确认安装最终 v2.7.10（6 个关键文件哈希与 Release 包一致）；开机自启、停用还原、重新启用均通过。ColorOS 把 governor 拉回 `walt` 时记录 `GOVFALLBACK 1`，之后只降频，不反复切换。
 
 ## 成品
 
