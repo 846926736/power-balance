@@ -51,7 +51,7 @@
 - v2.7.10 模块回归：51/51 通过。
 - WebUI 回归：143/143 通过。
 - 真机：OnePlus 7 Pro / Android 17 / Magisk 31.1，v2.7.10 服务已运行；GPU 目标修正为 345MHz，CPU 原始目标保持，ROM 锁频时只记录受限。
-- OnePlus Ace 3 Pro / Android 16 / Magisk 31.1 本轮未在线；其 v2.7.9 实测的 governor 回退逻辑未被本次修改触碰。
+- 真机：OnePlus Ace 3 Pro / Android 16 / Magisk 31.1，确认安装最终 v2.7.10（关键文件哈希与 Release 包一致）；开机自启、停用还原、重新启用均通过，ColorOS governor 回退路径正常。
 
 ## 说明
 
