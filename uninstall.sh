@@ -90,6 +90,8 @@ esc_path() {
 restore_all() {
   if [ ! -d "$BK" ]; then
     rm -f "$STATE" 2>/dev/null
+    rm -f "$MODDIR/health" 2>/dev/null
+    rm -rf "$MODDIR/guard" 2>/dev/null
     return 0
   fi
   RA_FAIL=0
@@ -131,6 +133,8 @@ restore_all() {
   fi
   rmdir "$BK" 2>/dev/null
   rm -f "$STATE" 2>/dev/null
+  rm -f "$MODDIR/health" 2>/dev/null
+  rm -rf "$MODDIR/guard" 2>/dev/null
   return 0
 }
 

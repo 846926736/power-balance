@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.7.10"
-[ -n "$APP_CODE" ] || APP_CODE="22"
+[ -n "$APP_VER" ] || APP_VER="v2.8.0"
+[ -n "$APP_CODE" ] || APP_CODE="23"
 
 # 作者主页：安装时给一次音量上键跳转机会；不支持的环境只打印地址。
 AUTHOR_URL=${PS_AUTHOR_URL:-https://www.coolapk.com/u/1361950}
@@ -36,20 +36,20 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次优化 · 对比 v2.7.9"
+ui_print "  本次升级 · 对比 v2.7 全系列"
 ui_print " "
-ui_print "  修复"
-ui_print "  · ROM 动态抬高 scaling_min_freq 后，state 目标不再被一路顶高"
-ui_print "  · state 现在保存原始目标，动态 min 只影响当下写入值"
-ui_print "  · scaling_max_freq 为 0444 时，停用/卸载可临时 chmod 后还原"
-ui_print "  · 当前 max 已低于 min 时不再反向抬高，保持更低频率"
-ui_print "  · governor 日志显示期望值，不再误写成已切换成功"
+ui_print "  新增"
+ui_print "  · 漂移日志聚合：同一组受限条件 30 分钟只补一条摘要"
+ui_print "  · 节点护栏：GPU/CPU 反复被改回时自动退避到 2/4 轮补写"
+ui_print "  · 厂商 governor 预检：uag/walt/scx 存在时直接只降频"
+ui_print "  · WebUI 运行健康：目标达成、ROM 接管、合并条数一眼可见"
 ui_print " "
-ui_print "  优化"
-ui_print "  · WebUI 区分「原始目标」与「受限」状态，显示更准确"
-ui_print "  · 版本号升级到 v2.7.10 / versionCode 22"
+ui_print "  继承 2.7 全系列"
+ui_print "  · 原始目标不被动态 min 棘轮顶高，0444 节点可还原"
+ui_print "  · GPU/CPU 原子回滚、WALT hispeed 只降不升、配置热重套用"
+ui_print "  · 版本号升级到 v2.8.0 / versionCode 23"
 ui_print " "
-ui_print "  自检：模块 51 项 / UI 143 项通过"
+ui_print "  自检：模块 57 项 / UI 153 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 

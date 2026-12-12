@@ -13,6 +13,14 @@ MODDIR=${PHONESAVER_MODDIR:-${0%/*}}
 
 SYS_ROOT=${PHONESAVER_SYS_ROOT:-/sys}
 
+# v2.8.0：运行健康摘要与节点护栏。health 是给 WebUI 读的易失状态，
+# 不参与还原；state 仍只保存还原所需的原始目标。
+HEALTH="$MODDIR/health"
+GUARD_DIR="$MODDIR/guard"
+APPLY_LIMITS=""
+GUARD_HEALTH=""
+GOV_HEALTH=""
+
 # ---------- 日志 ----------
 log() {
   echo "$(date '+%F %T') $*" >> "$MODDIR/service.log" 2>/dev/null
@@ -37,13 +45,101 @@ log_adaptive() {
   fi
 }
 
-# 漂移日志：独立去重通道，内容变化才记
-LOG_LAST_DRIFT=""
+# 漂移日志：v2.8.0 从“内容不同就写”升级为“按条件签名聚合”。
+# 7 Pro 的 policy0 blocked/repaired 会交替出现，Ace 的 GPU 每个轮询周期
+# 都会 903MHz -> 629MHz；只比较完整字符串仍会每分钟刷屏。
+# 现在同一组受限条件首次记录完整详情，之后默认 30 分钟才补一条
+# sustained 摘要；条件消失时写一条 cleared。完整计数在 health 里给 WebUI。
+LOG_LAST_DRIFT_KEY=""
+LOG_LAST_DRIFT_TIME=0
+DRIFT_LOG_INTERVAL=1800
+DRIFT_HITS=0
+DRIFT_SUPPRESSED=0
+DRIFT_DETAIL=""
 log_drift() {
-  if [ "$1" != "$LOG_LAST_DRIFT" ]; then
-    log "$1"
-    LOG_LAST_DRIFT="$1"
+  ld_msg=$1
+  ld_key=$2
+  ld_now=$(date +%s)
+  if [ -z "$ld_key" ]; then
+    if [ -n "$LOG_LAST_DRIFT_KEY" ]; then
+      log "drift: cleared (held $DRIFT_HITS events, key=$LOG_LAST_DRIFT_KEY)"
+    fi
+    LOG_LAST_DRIFT_KEY=""
+    LOG_LAST_DRIFT_TIME=0
+    DRIFT_HITS=0
+    DRIFT_SUPPRESSED=0
+    DRIFT_DETAIL=""
+    return 0
   fi
+  if [ "$ld_key" != "$LOG_LAST_DRIFT_KEY" ]; then
+    log "drift:$ld_msg (ROM override?)"
+    LOG_LAST_DRIFT_KEY=$ld_key
+    LOG_LAST_DRIFT_TIME=$ld_now
+    DRIFT_HITS=1
+    DRIFT_SUPPRESSED=0
+    DRIFT_DETAIL=$ld_msg
+    return 0
+  fi
+  DRIFT_HITS=$((DRIFT_HITS + 1))
+  DRIFT_DETAIL=$ld_msg
+  if [ $((ld_now - LOG_LAST_DRIFT_TIME)) -ge "$DRIFT_LOG_INTERVAL" ]; then
+    log "drift: sustained key=$ld_key hits=$DRIFT_HITS; latest:$ld_msg"
+    LOG_LAST_DRIFT_TIME=$ld_now
+    return 0
+  fi
+  DRIFT_SUPPRESSED=$((DRIFT_SUPPRESSED + 1))
+  return 0
+}
+
+# 健康状态写入：只在状态签名变化时落盘，避免每个轮询周期都写文件。
+# LIMITS 来自本轮 apply 的 desired/effective 差异；GUARD 来自节点护栏；
+# GOV 记录 vendor governor 接管；KEY/HITS/SUPPRESSED 记录当前漂移聚合。
+HEALTH_SIG=""
+health_state() {
+  hh_lim=0
+  [ -n "$APPLY_LIMITS" ] && hh_lim=1
+  case "$LOG_LAST_DRIFT_KEY" in
+    *:limit*|*:min*) hh_lim=1 ;;
+  esac
+  hh_gov=0
+  [ "$GOV_FALLBACK" = "1" ] && hh_gov=1
+  if [ -n "$GUARD_HEALTH" ]; then
+    echo guarded
+  elif [ "$hh_lim" = "1" ] && [ "$hh_gov" = "1" ]; then
+    echo mixed
+  elif [ "$hh_lim" = "1" ]; then
+    echo limited
+  elif [ "$hh_gov" = "1" ]; then
+    echo gov
+  else
+    echo stable
+  fi
+}
+health_write() {
+  [ -f "$STATE" ] || {
+    rm -f "$HEALTH" 2>/dev/null
+    HEALTH_SIG=""
+    return 0
+  }
+  hw_state=$1
+  hw_hit_bucket=$DRIFT_HITS
+  hw_sup_bucket=$DRIFT_SUPPRESSED
+  hw_sig="$hw_state|$LOG_LAST_DRIFT_KEY|$APPLY_LIMITS|$GUARD_HEALTH|$GOV_HEALTH|$hw_hit_bucket|$hw_sup_bucket"
+  [ "$hw_sig" = "$HEALTH_SIG" ] && return 0
+  {
+    printf 'STATE %s\n' "$hw_state"
+    printf 'LEVEL %s\n' "$(saver_level)"
+    printf 'KEY %s\n' "$LOG_LAST_DRIFT_KEY"
+    printf 'DETAIL %s\n' "$DRIFT_DETAIL"
+    printf 'HITS %s\n' "$DRIFT_HITS"
+    printf 'SUPPRESSED %s\n' "$DRIFT_SUPPRESSED"
+    printf 'GOV %s\n' "$GOV_HEALTH"
+    printf 'LIMITS %s\n' "$APPLY_LIMITS"
+    printf 'GUARD %s\n' "$GUARD_HEALTH"
+    printf 'TS %s\n' "$(date '+%F %T')"
+  } > "$HEALTH.tmp" 2>/dev/null && mv -f "$HEALTH.tmp" "$HEALTH" 2>/dev/null
+  HEALTH_SIG=$hw_sig
+  return 0
 }
 
 trim_log() {
@@ -311,6 +407,92 @@ repair_node() {
   return 1
 }
 
+# v2.8.0 节点护栏：同一节点在 15 分钟内被反复修复时，逐步退避到
+# 每 2 轮 / 每 4 轮补写一次，避免和 ROM 性能服务每 60~80 秒互抢。
+# 计数按节点落盘，服务重启后仍能识别“这个 ROM 一直在改”。
+# 条件恢复（节点回到目标）时清掉计数，下次重新从 0 开始。
+GUARD_WINDOW=900
+GUARD_LOG_KEY=""
+guard_file() {
+  printf '%s' "$1" | tr '/: ,@' '______'
+}
+guard_read() {
+  gr_f="$GUARD_DIR/$(guard_file "$1")"
+  gr_c=0
+  gr_t=0
+  if [ -r "$gr_f" ]; then
+    read gr_c gr_t < "$gr_f" 2>/dev/null
+  fi
+  case "$gr_c" in ''|*[!0-9]*) gr_c=0 ;; esac
+  case "$gr_t" in ''|*[!0-9]*) gr_t=0 ;; esac
+  gr_now=$(date +%s)
+  if [ "$gr_t" -gt 0 ] && [ $((gr_now - gr_t)) -gt "$GUARD_WINDOW" ]; then
+    gr_c=0
+    gr_t=0
+    case "$GUARD_LOG_KEY" in
+      "$1":*) GUARD_LOG_KEY="" ;;
+    esac
+  fi
+  printf '%s %s' "$gr_c" "$gr_t"
+}
+guard_factor() {
+  gf_c=$1
+  gf=1
+  if [ "$gf_c" -ge 20 ] 2>/dev/null; then
+    gf=4
+  elif [ "$gf_c" -ge 10 ] 2>/dev/null; then
+    gf=2
+  fi
+  printf '%s' "$gf"
+}
+guard_should_repair() {
+  gs_key=$1
+  set -- $(guard_read "$gs_key")
+  gs_c=$1
+  gs_t=$2
+  gs_factor=$(guard_factor "$gs_c")
+  gs_poll=${CFG_POLL:-60}
+  case "$gs_poll" in ''|*[!0-9]*) gs_poll=60 ;; esac
+  [ "$gs_poll" -ge 30 ] 2>/dev/null || gs_poll=30
+  if [ "$gs_factor" -gt 1 ] && [ "$gs_t" -gt 0 ] \
+    && [ $(( $(date +%s) - gs_t )) -lt $((gs_factor * gs_poll)) ]; then
+    GUARD_HEALTH="$GUARD_HEALTH $gs_key:x$gs_factor"
+    if [ "$GUARD_LOG_KEY" != "$gs_key:x$gs_factor" ]; then
+      log "guard: $gs_key repeated repairs=$gs_c -> backoff x$gs_factor (enforce every $gs_factor polls)"
+      GUARD_LOG_KEY="$gs_key:x$gs_factor"
+    fi
+    return 1
+  fi
+  return 0
+}
+guard_record() {
+  grk=$1
+  mkdir -p "$GUARD_DIR" 2>/dev/null
+  set -- $(guard_read "$grk")
+  grc=$1
+  grc=$((grc + 1))
+  printf '%s %s\n' "$grc" "$(date +%s)" > "$GUARD_DIR/$(guard_file "$grk")" 2>/dev/null
+}
+# 软清理：节点短暂回到目标时只结束本轮 guard 提示，不删除计数。
+# 否则 ColorOS 每 60~80 秒“抬高 -> 补写 -> 短暂达标”一轮，计数每轮被清零，
+# 永远到不了 10/20 次，x2/x4 退避形同虚设。
+# 计数只在 15 分钟窗口过期、或明确进入“低于目标”/“目标低于 min”时清理。
+guard_clear() {
+  GUARD_HEALTH=""
+}
+guard_forget() {
+  rm -f "$GUARD_DIR/$(guard_file "$1")" 2>/dev/null
+  case "$GUARD_LOG_KEY" in
+    "$1":*) GUARD_LOG_KEY="" ;;
+  esac
+}
+guard_clear_all() {
+  rm -rf "$GUARD_DIR" 2>/dev/null
+  GUARD_HEALTH=""
+  GUARD_LOG_KEY=""
+}
+
+
 # ---------- 备份 / 还原 ----------
 BK="$MODDIR/backup"
 STATE="$MODDIR/state"
@@ -346,11 +528,14 @@ backup_node() {
 # 写失败的备份文件保留，等下一轮轮询或下次开机自愈重试；
 # 只有全部成功才清空 backup 与 state，保证"所有改动可逆"成立。
 restore_all() {
+  APPLY_LIMITS=''
   if [ ! -d "$BK" ]; then
     rm -f "$STATE" 2>/dev/null
+    rm -f "$HEALTH" 2>/dev/null
     return 0
   fi
   RA_FAIL=0
+  RA_CLAMPED=0
   for stage in governor max_freq min_freq hispeed online; do
     for bf in "$BK"/*; do
       [ -f "$bf" ] || continue
@@ -370,6 +555,7 @@ restore_all() {
         # 回读能让日志反映真实结果，而不是只信 write() 返回值。
         rback=$(node_get "$p" 2>/dev/null | tr -d ' \t\r')
         if [ -n "$rback" ] && [ "$rback" != "$v" ]; then
+          RA_CLAMPED=$((RA_CLAMPED + 1))
           log "restored $p=$v readback=$rback (ROM clamped after write)"
         elif [ "$WNC_USED_CHMOD" = "1" ]; then
           log "restored $p=$v (chmod fallback)"
@@ -383,12 +569,16 @@ restore_all() {
       fi
     done
   done
+  if [ "$RA_CLAMPED" -gt 0 ]; then
+    log "restore: $RA_CLAMPED node(s) clamped by ROM; original values may not be fully restored"
+  fi
   if [ "$RA_FAIL" = "1" ]; then
     log "restore incomplete; will retry next poll/boot"
     return 1
   fi
   rmdir "$BK" 2>/dev/null
   rm -f "$STATE" 2>/dev/null
+  rm -f "$HEALTH" 2>/dev/null
   return 0
 }
 
@@ -864,6 +1054,9 @@ owner_alive_saver() {
 # ============ 主调度 ============
 
 trim_log
+if [ ! -f "$STATE" ]; then
+  rm -f "$HEALTH" 2>/dev/null
+fi
 log "---- power-balance start (pid $$) sys=$SYS_ROOT ----"
 
 # ---------- 单实例锁 ----------
@@ -995,6 +1188,20 @@ expected_governor() {
   printf '%s' "$eg_out"
 }
 
+# v2.8.0：识别厂商自管调度器。ColorOS/部分 ROM 会提供 uag、walt、scx，
+# 并由 performance 服务在模块写入后改回；提前识别后直接进入“只降频”，
+# 不再先切 conservative 再被覆盖，日志也不会出现误导性的 expected=conservative。
+vendor_governors() {
+  vg_list=$1
+  vg_out=''
+  for vg in scx walt uag; do
+    case " $vg_list " in
+      *" $vg "*) vg_out="$vg_out $vg" ;;
+    esac
+  done
+  printf '%s' "$vg_out"
+}
+
 # 对全部 policy 应用某一档位（集群差异化：小核压更狠、大核留余量）
 # 小核（cpuinfo_max_freq 最低的集群）跑的后台任务最多，压它收益最大；
 # 大核（最高的集群）承担前台交互，留余量避免掉帧。极限档全部压到最低。
@@ -1010,6 +1217,7 @@ apply_level() {
   TARGET0_SET=''
   PAIRS=''
   CPU_FAIL=0
+  APPLY_LIMITS=''
   # 先收集各集群 hwmax，分出 小核/中核/大核
   hm_min='' ; hm_max=0
   for pol in $(policy_list); do
@@ -1104,13 +1312,26 @@ apply_level() {
         ;;
     esac
     [ "$eff" = "$desired" ] || log "target $pol: desired=$desired effective=$eff (min=$cur_min max=$cur_max)"
+    if [ "$eff" != "$desired" ]; then
+      APPLY_LIMITS="$APPLY_LIMITS $pol:$eff/$desired"
+    fi
 
     # 调度器：仅 gov_switch=1 时才切换。默认不动调度器——降频已经够省，
     # 切调度器会改变 CPU 升频节奏，重负载场景（游戏/相机）反而容易卡顿。
     ag=$(node_get "$pd/scaling_available_governors")
     gov=""
     if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$GOV_FALLBACK" != "1" ]; then
-      gov=$(expected_governor "$lvl" "$ag")
+      # v2.8.0：厂商自管调度器（ColorOS 的 uag、WALT、scx）存在时直接只降频。
+      vgs=$(vendor_governors "$ag")
+      if [ -n "$vgs" ]; then
+        GOV_FALLBACK=1
+        vgs=$(printf '%s' "$vgs" | sed 's/^ *//')
+        GOV_HEALTH="vendor:$vgs"
+        mark_gov_fallback
+        log "gov: vendor governor(s) $vgs present; frequency-only mode (no switch attempt)"
+      else
+        gov=$(expected_governor "$lvl" "$ag")
+      fi
     fi
     if [ -n "$gov" ]; then
       cur_gov=$(node_get "$pd/scaling_governor")
@@ -1254,6 +1475,9 @@ apply_level() {
           ;;
       esac
       [ "$geff" = "$gdesired" ] || log "gpu $gname: desired=$gdesired effective=$geff (min=$gmin_now max=$gmax_now)"
+      if [ "$geff" != "$gdesired" ]; then
+        APPLY_LIMITS="$APPLY_LIMITS gpu:$gname:$geff/$gdesired"
+      fi
       GPU_TODO="$GPU_TODO$gdir $gdesired $geff
 "
       GPU_BACKED="$GPU_BACKED$gdir
@@ -1322,6 +1546,7 @@ EOF
   set_state "$lvl" "$PAIRS"
   # gpu_applied 打实际成功写入的 GPU 数（回滚时为 0），不再只打开关值
   log "applied level=$lvl core_off=$CFG_CORE_OFF gpu_save=$CFG_GPU_SAVE gpu_applied=${GPU_N:-0} temp=${BAT_TEMP:-NA}"
+  health_write "$(health_state)"
   return 0
 }
 
@@ -1331,6 +1556,7 @@ decide_and_apply() {
   log_config_diag
   GOV_FALLBACK=0
   [ -f "$STATE" ] && grep -q '^GOVFALLBACK 1$' "$STATE" 2>/dev/null && GOV_FALLBACK=1
+  [ "$GOV_FALLBACK" = "1" ] && [ -z "$GOV_HEALTH" ] && GOV_HEALTH="active"
   BAT_LEVEL=''
   BAT_TEMP=''
   BAT_CHARGING=0
@@ -1489,6 +1715,7 @@ decide_and_apply() {
       || [ "$st_sig" != "$cur_sig" ]; then
       if [ "$st_sig" != "$cur_sig" ]; then
         GOV_FALLBACK=0
+        GOV_HEALTH=""
         log "apply config changed; re-applying from originals"
       else
         log "config changed; re-applying from originals"
@@ -1501,9 +1728,15 @@ decide_and_apply() {
       # 避免和省电目标/温控打架。
       set -- $(tail -n +3 "$STATE" 2>/dev/null)
       dmsg=''
+      dkey=''
+      dkey_cpu=''
+      dkey_gpu=''
+      dkey_gov=''
+      dguard=''
       drepaired=''
       dclamped=''
       dblocked=''
+      GUARD_HEALTH=''
       while [ $# -ge 2 ]; do
         dpol=$1
         dtgt=$2
@@ -1532,7 +1765,10 @@ decide_and_apply() {
         case "$dcur" in
           ''|*[!0-9]*) continue ;;
         esac
-        [ "$dcur" = "$dtgt" ] && continue
+        if [ "$dcur" = "$dtgt" ]; then
+          guard_clear "$dpol"
+          continue
+        fi
         if [ "$dcur" -gt "$dtgt" ] 2>/dev/null; then
           # ROM 把上限抬高了：先检查是否被当前 min 顶住。
           case "$dmin" in
@@ -1541,6 +1777,11 @@ decide_and_apply() {
                 # 目标低于当前 min，已经不可达。只把当前 max 压到 min；
                 # 如果当前 max 已经低于 min，绝不反向抬高。
                 # state 保留原始 dtgt，等 ROM 放宽 min 后还能回到原目标。
+                case "$dpol" in
+                  gpu:*) dkey_gpu="gpu:limit" ;;
+                  *) dkey_cpu="cpu:limit" ;;
+                esac
+                guard_forget "$dpol"
                 if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
                   if [ "$dcur" -gt "$dmin" ] 2>/dev/null; then
                     if repair_node "$dp" "$dmin"; then
@@ -1558,49 +1799,100 @@ decide_and_apply() {
               fi
               ;;
           esac
+          # 正常“被抬高”的补写。v2.8.0 对同一节点做护栏退避：
+          # 连续修复达到 10 次/20 次后，分别降为每 2 轮/4 轮补写一次，
+          # 避免和厂商 performance 服务每 60~80 秒互抢；仍会在窗口内重新限住。
+          case "$dpol" in
+            gpu:*) dkey_gpu="gpu:limit" ;;
+            *) dkey_cpu="cpu:limit" ;;
+          esac
           if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
-            if repair_node "$dp" "$dtgt"; then
-              drepaired="$drepaired $dpol:$dcur->$dtgt"
+            if guard_should_repair "$dpol"; then
+              if repair_node "$dp" "$dtgt"; then
+                guard_record "$dpol"
+                drepaired="$drepaired $dpol:$dcur->$dtgt"
+              else
+                guard_record "$dpol"
+                dblocked="$dblocked $dpol:$dcur->$dtgt;"
+              fi
             else
-              dblocked="$dblocked $dpol:$dcur->$dtgt;"
+              dguard="$dguard $dpol"
             fi
           else
             dmsg="$dmsg $dpol max=$dcur target=$dtgt;"
           fi
         else
           # ROM 压得比目标更低：保持，不反向抬高。
+          case "$dpol" in
+            gpu:*) dkey_gpu="gpu:limit" ;;
+            *) dkey_cpu="cpu:limit" ;;
+          esac
+          guard_forget "$dpol"
           dmsg="$dmsg $dpol max=$dcur below-target=$dtgt;"
         fi
       done
       # governor 漂移：部分 ROM 的 walt/性能服务会在模块写入后改回去。
-      # 首次检测到就回退为“只降频”，本会话不再反复切调度器；重启或改配置后重试。
+      # v2.8.0 先识别厂商自管调度器（uag/walt/scx），有就本会话只降频；
+      # 没有厂商调度器时再按“检测到覆盖后回退”处理，避免误导性重试日志。
       if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$eff_level" != "light" ] && [ "$GOV_FALLBACK" != "1" ]; then
         gfound=0
         for gpol in $(policy_list); do
           gpd="$SYS_ROOT/devices/system/cpu/cpufreq/$gpol"
           gag=$(node_get "$gpd/scaling_available_governors")
+          vgs=$(vendor_governors "$gag")
+          vgs=$(printf '%s' "$vgs" | sed 's/^ *//')
+          if [ -n "$vgs" ]; then
+            GOV_FALLBACK=1
+            GOV_HEALTH="vendor:$vgs"
+            mark_gov_fallback
+            log "gov: vendor governor(s) $vgs present; frequency-only mode (no switch attempt)"
+            dmsg="$dmsg gov:vendor=$vgs;"
+            dkey_gov="$dkey_gov gov:fallback"
+            gfound=1
+            break
+          fi
           gegov=$(expected_governor "$eff_level" "$gag")
           [ -n "$gegov" ] || continue
           gcur=$(node_get "$gpd/scaling_governor" | tr -d ' \t\r')
           if [ "$gcur" != "$gegov" ]; then
             # 这里只是检测到 ROM 覆盖，并没有写入；不要写成 "walt->conservative"。
             dmsg="$dmsg gov:$gpol=$gcur expected=$gegov;"
+            dkey_gov="gov:fallback"
+            GOV_HEALTH=${GOV_HEALTH:-override:$gcur}
             gfound=1
           fi
         done
         if [ "$gfound" = "1" ]; then
           GOV_FALLBACK=1
           mark_gov_fallback
+          [ -n "$GOV_HEALTH" ] || GOV_HEALTH="override"
           log "gov: ROM override detected; frequency-only mode for this session (no repeated retry)"
           dmsg="$dmsg gov-fallback;"
+          dkey_gov="$dkey_gov gov:fallback"
         fi
       fi
       [ -n "$drepaired" ] && dmsg="$dmsg repaired:$drepaired;"
       [ -n "$dclamped" ] && dmsg="$dmsg clamped:$dclamped;"
       [ -n "$dblocked" ] && dmsg="$dmsg blocked:$dblocked;"
-      if [ -n "$dmsg" ]; then
-        log_drift "drift:$dmsg (ROM override?)"
+      [ -n "$dguard" ] && dmsg="$dmsg guarded:$dguard;"
+      # v2.8.0：日志聚合键只取“主条件”，避免 7 Pro 的 policy0 min 抖动、
+      # Ace 的 GPU 每轮回写把同一个问题拆成多条。CPU 上限优先，其次 GPU，
+      # 最后才用纯 governor；详情仍然完整保留在 dmsg 与 health。
+      if [ -n "$dkey_cpu" ]; then
+        dkey=$dkey_cpu
+      elif [ -n "$dkey_gpu" ]; then
+        dkey=$dkey_gpu
+      else
+        dkey=$dkey_gov
       fi
+      dkey=$(printf '%s' "$dkey" | sed 's/^ *//;s/ *$//')
+      if [ -n "$dmsg" ]; then
+        log_drift "$dmsg" "$dkey"
+      else
+        log_drift "" ""
+        APPLY_LIMITS=""
+      fi
+      health_write "$(health_state)"
     fi
   elif [ "$active" = "1" ]; then
     log "save conditions ended: restoring"

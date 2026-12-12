@@ -152,6 +152,34 @@
   .decision-label{font-size:9.5px;letter-spacing:.14em;color:var(--dim);font-weight:600;margin-bottom:3px;}
   .decision-text{font-size:12px;color:#b7c4d3;line-height:1.55;overflow-wrap:anywhere;}
 
+  /* ---------- 运行健康 ---------- */
+  .health-card{padding:16px 18px 15px;}
+  .health-badge{
+    flex:none;display:inline-flex;align-items:center;gap:5px;
+    font-size:10px;font-weight:650;letter-spacing:.05em;
+    border-radius:999px;padding:4px 9px;border:1px solid var(--line);
+    color:#b8f5e8;background:rgba(94,234,212,.08);
+    border-color:rgba(94,234,212,.25);
+  }
+  .health-badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor;}
+  .health-badge[data-state="limited"]{color:#f0d49a;background:rgba(231,197,131,.08);border-color:rgba(231,197,131,.26);}
+  .health-badge[data-state="guarded"]{color:#93d7ff;background:rgba(56,189,248,.09);border-color:rgba(56,189,248,.26);}
+  .health-badge[data-state="gov"]{color:#d3c4ff;background:rgba(167,139,250,.1);border-color:rgba(167,139,250,.26);}
+  .health-badge[data-state="mixed"]{color:#f3b9c8;background:rgba(251,113,133,.08);border-color:rgba(251,113,133,.24);}
+  .health-badge[data-state="unknown"]{color:var(--muted);background:rgba(255,255,255,.04);border-color:var(--line);}
+  .health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px;}
+  .health-item{
+    padding:9px 10px;border-radius:11px;min-width:0;
+    background:rgba(5,9,13,.46);border:1px solid rgba(255,255,255,.06);
+  }
+  .health-item span{display:block;font-size:9px;letter-spacing:.1em;color:var(--dim);font-weight:600;white-space:nowrap;}
+  .health-item b{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:#dce8f4;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .health-detail{
+    margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.055);
+    font-size:11px;line-height:1.55;color:#93a4b7;overflow-wrap:anywhere;
+  }
+  .health-detail b{color:#c8d8e8;font-weight:600;}
+
   /* ---------- 频率视图 ---------- */
   .data-block{
     margin-top:11px;padding:12px 13px;border-radius:15px;
@@ -508,7 +536,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.7.10</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.0</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -556,6 +584,26 @@
       <div class="decision-label">最近决策</div>
       <div class="decision-text" id="reasonText">—</div>
     </div>
+  </section>
+
+  <!-- 运行健康 -->
+  <section class="card health-card" id="healthCard">
+    <div class="section-head">
+      <div class="s-icon">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 3.2 19 6v5.1c0 4.3-2.8 7.6-7 9.7-4.2-2.1-7-5.4-7-9.7V6l7-2.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="m8.7 12.1 2.1 2.1 4.5-4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div style="flex:1;min-width:0;"><h2>运行健康</h2><p>目标达成、ROM 接管与日志降噪</p></div>
+      <span class="health-badge" id="healthBadge" data-state="unknown">读取中</span>
+    </div>
+    <div class="health-grid">
+      <div class="health-item"><span>频率目标</span><b id="healthTarget">—</b></div>
+      <div class="health-item"><span>ROM 接管</span><b id="healthGov">—</b></div>
+      <div class="health-item"><span>重复漂移</span><b id="healthDrift">—</b></div>
+    </div>
+    <div class="health-detail" id="healthDetail">—</div>
   </section>
 
   <!-- 频率视图 -->
@@ -1267,6 +1315,7 @@ function buildStatusScript(){
   return [
     'echo "@CONF@"; cat ' + M + '/config 2>/dev/null',
     'echo "@STATE@"; cat ' + M + '/state 2>/dev/null',
+    'echo "@HEALTH@"; cat ' + M + '/health 2>/dev/null',
     'echo "@STATS@"; cat ' + M + '/stats 2>/dev/null',
     'echo "@CAP@"; cat /sys/class/power_supply/battery/capacity 2>/dev/null',
     'echo "@BST@"; bst=$(cat /sys/class/power_supply/battery/status 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//"); case "$bst" in ""|Unknown|unknown|1) bst=$(dumpsys battery 2>/dev/null | sed -n "s/.*status: *//p" | head -n1);; esac; case "$bst" in ""|Unknown|unknown|1) online=""; for ps in usb charger ac wireless; do p="/sys/class/power_supply/$ps"; [ -r "$p/online" ] || continue; v=$(cat "$p/online" 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//"); case "$v" in 1) online=1; break;; 0) [ -z "$online" ] && online=0;; esac; done; [ "$online" = 1 ] && bst=Mains; [ "$online" = 0 ] && bst=Unplugged;; esac; echo "$bst"',
@@ -1321,6 +1370,7 @@ async function doRefresh(){
   var ver = ("VER" in S) ? S.VER : null;
   var alive = ("ALIVE" in S) ? String(S.ALIVE).trim() : "";
   var lg = ("LOG" in S) ? S.LOG : null;
+  var hq = ("HEALTH" in S) ? S.HEALTH : null;
   var vv = ver ? ver.replace(/^version=/,"").trim() : "";
   if(vv) el("verBadge").textContent = vv;
   el("verLine").textContent = vv
@@ -1390,6 +1440,74 @@ async function doRefresh(){
       el("stateDot").setAttribute("data-active", lvl ? "1" : "0");
     }
     rememberHero();
+  }
+
+  /* v2.8.0 运行健康：服务端 health 是易失摘要，旧版本/未激活时留空即可。 */
+  var hp = {};
+  if(hq){
+    String(hq).split("\n").forEach(function(l){
+      var hi = l.indexOf(" ");
+      if(hi > 0) hp[l.slice(0,hi)] = l.slice(hi + 1).trim();
+    });
+  }
+  var hState = hp.STATE || "";
+  var hBadge = el("healthBadge");
+  var hNames = {stable:"稳定", limited:"受限", guarded:"护栏", gov:"ROM 接管", mixed:"混合"};
+  function healthValue(v, gpu){
+    if(!/^\d+$/.test(String(v))) return String(v);
+    return gpu ? fmtHz(v) : fmtKHz(v);
+  }
+  function oneLimit(item){
+    var m = /^(.+):(\d+)\/(\d+)$/.exec(item);
+    if(!m) return item;
+    var label = m[1], a = m[2], b = m[3];
+    var gpu = label.indexOf("gpu:") === 0;
+    if(gpu) label = label.slice(4);
+    if(parseInt(a,10) < parseInt(b,10))
+      return label + " 上限 " + healthValue(a,gpu) + " · 目标 " + healthValue(b,gpu);
+    return label + " 被 min 抬到 " + healthValue(a,gpu) + " · 目标 " + healthValue(b,gpu);
+  }
+  if(!bridge){
+    hBadge.textContent = "只读";
+    hBadge.setAttribute("data-state", "unknown");
+    el("healthTarget").textContent = "—";
+    el("healthGov").textContent = "—";
+    el("healthDrift").textContent = "—";
+    el("healthDetail").textContent = "在管理器 WebUI 中打开后可读取运行健康摘要。";
+  }else if(!hState){
+    hBadge.textContent = "未激活";
+    hBadge.setAttribute("data-state", "unknown");
+    el("healthTarget").textContent = "—";
+    el("healthGov").textContent = "—";
+    el("healthDrift").textContent = "—";
+    el("healthDetail").textContent = "模块未处于省电状态，或当前版本尚未生成健康摘要。";
+  }else{
+    hBadge.textContent = hNames[hState] || hState;
+    hBadge.setAttribute("data-state", hNames[hState] ? hState : "unknown");
+    var limitItems = (hp.LIMITS || "").trim().split(/\s+/).filter(function(x){ return x.length > 0; });
+    el("healthTarget").textContent = limitItems.length ? (limitItems.length + " 项受限") : "全部达成";
+    var govRaw = hp.GOV || "";
+    var govShow = govRaw.replace(/^vendor:/, "").replace(/^override:/, "");
+    if(govRaw === "active") govShow = "已接管";
+    el("healthGov").textContent = govRaw ? ((govShow || "仅降频") + " · 仅降频") : "无";
+    var hits = parseInt(hp.HITS || "0", 10) || 0;
+    var sup = parseInt(hp.SUPPRESSED || "0", 10) || 0;
+    el("healthDrift").textContent = sup > 0 ? ("已合并 " + (sup > 999 ? "999+" : sup) + " 条") : (hits > 0 ? ("持续 " + hits + " 轮") : "无");
+    var bits = [];
+    if(limitItems.length){
+      bits.push("受限节点：" + limitItems.slice(0,3).map(oneLimit).join("；") + (limitItems.length > 3 ? "；另 " + (limitItems.length - 3) + " 项" : ""));
+    }
+    if(hp.GUARD){
+      bits.push("护栏退避：" + hp.GUARD.replace(/^\s+/, "") + "（按倍数降低补写频率）");
+    }
+    if(govRaw){
+      bits.push("检测到 ROM 自管调度器，已切换为只降频，不再反复抢 governor。");
+    }
+    if(!bits.length){
+      bits.push(hState === "stable" ? "目标全部达成，未检测到持续漂移。" : "运行中，暂未发现需要处理的异常。");
+    }
+    if(sup > 0) bits.push("相同条件已聚合 " + sup + " 条重复日志。");
+    el("healthDetail").textContent = bits.join(" ");
   }
 
   var cap = bt ? String(bt).trim() : "";
