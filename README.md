@@ -2,13 +2,13 @@
 
 一个面向 Android 的 Magisk 模块：电量低或息屏时自动给 CPU / GPU 降频省电，条件结束后按原值还原。
 
-**当前版本：v2.8.1 / versionCode 24**
+**当前版本：v2.8.0 / versionCode 23**
 
-## 2.8.1 重点
+## 2.8.0 修复版重点
 
 - **KGSL 双节点同写同锁**：GPU 限频时同时写 `devfreq/*/max_freq` 和 `kgsl/kgsl-3d0/max_gpuclk`，一起备份、一起还原，并设为 `0444` 只读，避免 ColorOS 从 KGSL 侧把 `max_freq` 带回 903MHz。
 - **5 秒 GPU 快速护栏**：复用主循环已有的 5 秒分段唤醒，轮询间隙发现 GPU 被抬高就立即补回并重新上锁；不增加额外唤醒。
-- **权限可逆**：备份里记录 GPU 节点原权限，还原时先写值再恢复权限；兼容 v2.8.0 的两行旧备份。
+- **权限可逆**：备份里记录 GPU 节点原权限，还原时先写值再恢复权限；兼容 2.8.0 初版的两行旧备份。
 - **还原链路补齐**：`restore_all` 增加 `max_gpuclk` 阶段，GPU 原子回滚同时还原 `max_freq`、`min_freq`、`max_gpuclk`。
 - **保留 v2.8.0 全部能力**：漂移日志聚合、运行健康卡片、节点护栏退避、厂商 governor 预检、原始目标不被 min 棘轮顶高、配置热重套用。
 
@@ -35,7 +35,7 @@
 ## 安装
 
 1. 设备已安装 Magisk 20.4+。
-2. 下载 `power-balance-magisk-v2.8.1.zip`。
+2. 下载 `power-balance-magisk-v2.8.0-fix.zip`。
 3. 在 Magisk「模块 → 从本地安装」选择 zip，刷入后重启。
 4. 打开模块 WebUI 调整阈值、轮询间隔和降频策略。
 
@@ -49,7 +49,7 @@
 
 ## 下载
 
-- 本地成品：`power-balance-magisk-v2.8.1.zip`
+- 本地成品：`power-balance-magisk-v2.8.0-fix.zip`
 - GitHub 仓库：https://github.com/846926736/power-balance
 - 夸克网盘：https://pan.quark.cn/s/d0f39f0fba86
 
@@ -58,9 +58,9 @@
 - 模块回归：60/60 通过。
 - WebUI 回归：153/153 通过。
 - 真机：OnePlus Ace 3 Pro / Android 17 / Magisk 31.1，KGSL 双节点 `629MHz` / `444`，模拟 ColorOS 抬回 `903MHz` 后 12 秒内被快速护栏补回；停服务后回到 `903MHz` / `644`。
-- 真机：OnePlus 7 Pro / Android 17 / Magisk 31.1，KGSL 双节点 `345MHz` / `444`，`max_gpuclk` 被抬到 `585MHz` 后 26 秒内补回；停服务后回到 `585MHz` / `644`。
-- 重启复核：两台设备重启后自动拉起 v2.8.1；10:06:59 复核 Ace 为 `629MHz` / `444`、7 Pro 为 `345MHz` / `444`，持续锁定。
-- 运行中注入：10:11:56 把两机 GPU 节点改回高频，Ace 约 1 秒、7 Pro 约 4 秒被快速护栏补回并重新上锁。
+- 真机：OnePlus 7 Pro / Android 17 / Magisk 31.1，KGSL 双节点 `345MHz` / `444`，`max_gpuclk` 被抬到 `585MHz` 后 25 秒内补回；停服务后回到 `585MHz` / `644`。
+- 重启复核：两台设备重启后自动拉起 v2.8.0；Ace 10:55:08、7 Pro 10:55:20 复核均为 `444`，持续锁定。
+- 运行中注入：10:55:55 把两机 GPU 节点改回高频，Ace 约 1 秒、7 Pro 12 秒内被快速护栏补回并重新上锁。
 
 ## 说明
 

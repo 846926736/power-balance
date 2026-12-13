@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.1"
-[ -n "$APP_CODE" ] || APP_CODE="24"
+[ -n "$APP_VER" ] || APP_VER="v2.8.0"
+[ -n "$APP_CODE" ] || APP_CODE="23"
 
 # 作者主页：安装时给一次音量上键跳转机会；不支持的环境只打印地址。
 AUTHOR_URL=${PS_AUTHOR_URL:-https://www.coolapk.com/u/1361950}
@@ -36,7 +36,7 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次升级 · 对比 v2.8.0"
+ui_print "  本次更新 · 对比 2.8.0 初版"
 ui_print " "
 ui_print "  修复"
 ui_print "  · KGSL 双节点：max_freq 与 max_gpuclk 同写、同备份、同锁 0444"
@@ -44,10 +44,10 @@ ui_print "  · 5 秒 GPU 快速护栏：轮询间隙被 ColorOS 抬回也立刻�
 ui_print "  · 权限备份还原：0444 只读锁在还原时恢复原权限，兼容旧备份"
 ui_print "  · 目标低于 min 时不空转补写，避免每 5 秒撞墙"
 ui_print " "
-ui_print "  继承 v2.8.0"
+ui_print "  保留 2.8.0 初版能力"
 ui_print "  · 漂移日志聚合、节点护栏退避、厂商 governor 预检"
 ui_print "  · WebUI 运行健康卡片与 2.8.0 全部修复"
-ui_print "  · 版本号升级到 v2.8.1 / versionCode 24"
+ui_print "  · 版本号保持 v2.8.0 / versionCode 23"
 ui_print " "
 ui_print "  自检：模块 60 项 / UI 153 项通过"
 ui_print "  --------------------------------"

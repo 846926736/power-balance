@@ -536,7 +536,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.8.1</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.0</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -1442,7 +1442,7 @@ async function doRefresh(){
     rememberHero();
   }
 
-  /* v2.8.1 运行健康：服务端 health 是易失摘要，旧版本/未激活时留空即可。 */
+  /* v2.8.0 修复版 运行健康：服务端 health 是易失摘要，旧版本/未激活时留空即可。 */
   var hp = {};
   if(hq){
     String(hq).split("\n").forEach(function(l){

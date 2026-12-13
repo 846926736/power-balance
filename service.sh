@@ -409,7 +409,7 @@ repair_node() {
   return 1
 }
 
-# ---------- GPU 双节点与快速护栏（v2.8.1） ----------
+# ---------- GPU 双节点与快速护栏（v2.8.0 修复版） ----------
 # 高通 KGSL 的 devfreq max_freq 与 /sys/class/kgsl/kgsl-3d0/max_gpuclk 是联动节点：
 # ColorOS 的 performance 服务从 KGSL 侧写 903MHz 时，devfreq max_freq 也会一起弹回去。
 # 因此限频时两个节点一起写、一起备份、一起锁 0444；还原时按备份里的原权限恢复。
@@ -613,7 +613,7 @@ esc_path() {
   printf '%s' "$1" | tr '/' '_'
 }
 
-# 权限读取/恢复：v2.8.1 起 GPU 节点会在限频期间设为 0444，
+# 权限读取/恢复：v2.8.0 修复版起 GPU 节点会在限频期间设为 0444，
 # 备份里多存一行原始权限，还原时先写值再把权限恢复，避免把用户节点永久留成只读。
 node_mode() {
   stat -c '%a' "$1" 2>/dev/null
