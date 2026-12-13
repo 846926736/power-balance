@@ -326,7 +326,9 @@ whitelisted() {
     "$SYS_ROOT"/devices/system/cpu/cpu[0-9]*/online)
       return 0 ;;
     "$SYS_ROOT"/class/devfreq/*/max_freq|\
-    "$SYS_ROOT"/class/devfreq/*/min_freq)
+    "$SYS_ROOT"/class/devfreq/*/min_freq|\
+    "$SYS_ROOT"/class/devfreq/*/device/kgsl/*/max_gpuclk|\
+    "$SYS_ROOT"/class/kgsl/*/max_gpuclk)
       return 0 ;;
   esac
   return 1
@@ -405,6 +407,114 @@ repair_node() {
   fi
   log "drift repair write failed: $rp (target $rv)"
   return 1
+}
+
+# ---------- GPU 双节点与快速护栏（v2.8.1） ----------
+# 高通 KGSL 的 devfreq max_freq 与 /sys/class/kgsl/kgsl-3d0/max_gpuclk 是联动节点：
+# ColorOS 的 performance 服务从 KGSL 侧写 903MHz 时，devfreq max_freq 也会一起弹回去。
+# 因此限频时两个节点一起写、一起备份、一起锁 0444；还原时按备份里的原权限恢复。
+gpu_kgsl_node() {
+  gkn=$1
+  if [ -r "${gkn}device/kgsl/kgsl-3d0/max_gpuclk" ]; then
+    printf '%s' "${gkn}device/kgsl/kgsl-3d0/max_gpuclk"
+    return 0
+  fi
+  if [ -r "$SYS_ROOT/class/kgsl/kgsl-3d0/max_gpuclk" ]; then
+    printf '%s' "$SYS_ROOT/class/kgsl/kgsl-3d0/max_gpuclk"
+    return 0
+  fi
+  return 1
+}
+
+# 只读锁：挡住非 root 的 ColorOS performance 服务；root 仍可写，
+# 所以快速护栏保留，作为 ROM 用 root 绕过权限时的第二道保险。
+gpu_lock_node() {
+  gln=$1
+  [ -e "$gln" ] || return 0
+  glm=$(node_mode "$gln")
+  [ "$glm" = "444" ] && return 0
+  chmod 444 "$gln" 2>/dev/null
+  return 0
+}
+
+# 同时锁 devfreq max_freq 与 KGSL 伴生节点。
+gpu_lock_pair() {
+  glp=$1
+  gpu_lock_node "${glp}max_freq"
+  glk=$(gpu_kgsl_node "$glp")
+  [ -n "$glk" ] && gpu_lock_node "$glk"
+  return 0
+}
+
+FAST_GPU_ACTIVE=0
+FAST_GPU_FIXES=0
+FAST_GPU_LOG_TS=0
+FAST_GPU_DETAIL=""
+
+fast_gpu_note() {
+  fgn_now=$(date +%s)
+  FAST_GPU_FIXES=$((FAST_GPU_FIXES + 1))
+  FAST_GPU_DETAIL=$1
+  if [ "$FAST_GPU_LOG_TS" = "0" ] || [ $((fgn_now - FAST_GPU_LOG_TS)) -ge 300 ]; then
+    log "gpu fast: $1 (fixes=$FAST_GPU_FIXES)"
+    FAST_GPU_LOG_TS=$fgn_now
+  fi
+}
+
+# 复用主循环已有的 5 秒分段唤醒，不额外增加唤醒次数。
+# 只补“高于目标”的节点；目标低于 min 时交给主循环按 clamped 处理，避免每 5 秒撞墙。
+gpu_fast_guard() {
+  [ "$FAST_GPU_ACTIVE" = "1" ] || return 0
+  [ -f "$STATE" ] || return 0
+  set -- $(tail -n +3 "$STATE" 2>/dev/null)
+  while [ $# -ge 2 ]; do
+    fgp=$1
+    fgt=$2
+    shift 2
+    case "$fgp" in
+      gpu:*) ;;
+      *) continue ;;
+    esac
+    case "$fgt" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    fgd="$SYS_ROOT/class/devfreq/${fgp#gpu:}/"
+    [ -r "${fgd}max_freq" ] || continue
+    fgmin=$(node_get "${fgd}min_freq" 2>/dev/null | tr -d ' \t\r')
+    case "$fgmin" in
+      [0-9]*) [ "$fgt" -lt "$fgmin" ] 2>/dev/null && continue ;;
+    esac
+    fgmax=$(node_get "${fgd}max_freq" 2>/dev/null | tr -d ' \t\r')
+    case "$fgmax" in
+      [0-9]*)
+        if [ "$fgmax" -gt "$fgt" ] 2>/dev/null; then
+          if repair_node "${fgd}max_freq" "$fgt"; then
+            fast_gpu_note "${fgp#gpu:} max ${fgmax}->${fgt}"
+          fi
+        fi
+        ;;
+    esac
+    fgkg=$(gpu_kgsl_node "$fgd")
+    if [ -n "$fgkg" ]; then
+      fgkcur=$(node_get "$fgkg" 2>/dev/null | tr -d ' \t\r')
+      case "$fgkcur" in
+        [0-9]*)
+          if [ "$fgkcur" -gt "$fgt" ] 2>/dev/null; then
+            if repair_node "$fgkg" "$fgt"; then
+              fast_gpu_note "${fgp#gpu:} max_gpuclk ${fgkcur}->${fgt}"
+            fi
+          fi
+          ;;
+      esac
+    fi
+    # 值已经达标（或 ROM 压得更低）时补上只读锁；只锁不写，避免把更低的值抬高。
+    fgmax_now=$(node_get "${fgd}max_freq" 2>/dev/null | tr -d ' \t\r')
+    case "$fgmax_now" in
+      [0-9]*) [ "$fgmax_now" -le "$fgt" ] 2>/dev/null && gpu_lock_node "${fgd}max_freq" ;;
+    esac
+    [ -n "$fgkg" ] && gpu_lock_node "$fgkg"
+  done
+  return 0
 }
 
 # v2.8.0 节点护栏：同一节点在 15 分钟内被反复修复时，逐步退避到
@@ -503,12 +613,24 @@ esc_path() {
   printf '%s' "$1" | tr '/' '_'
 }
 
+# 权限读取/恢复：v2.8.1 起 GPU 节点会在限频期间设为 0444，
+# 备份里多存一行原始权限，还原时先写值再把权限恢复，避免把用户节点永久留成只读。
+node_mode() {
+  stat -c '%a' "$1" 2>/dev/null
+}
+
 # 备份节点原值（只在第一次写入前做一次；已存在则不动）
+# 文件格式：第 1 行节点路径、第 2 行原值、第 3 行原权限（旧备份没有第 3 行，按空处理）。
 backup_node() {
   bp=$1
   [ -d "$BK" ] || mkdir -p "$BK" 2>/dev/null
   bf="$BK/$(esc_path "$bp")"
   if [ -f "$bf" ]; then
+    # 兼容 v2.8.0 的两行备份：补权限行，后续还原才能把 0444 改回去。
+    if [ "$(wc -l < "$bf" 2>/dev/null)" -lt 3 ] 2>/dev/null; then
+      bm=$(node_mode "$bp")
+      [ -n "$bm" ] && printf '%s\n' "$bm" >> "$bf" 2>/dev/null
+    fi
     return 0
   fi
   bv=$(node_get "$bp")
@@ -516,10 +638,35 @@ backup_node() {
     log "backup skipped, node unreadable: $bp"
     return 1
   fi
-  if printf '%s\n%s\n' "$bp" "$bv" > "$bf" 2>/dev/null; then
+  bm=$(node_mode "$bp")
+  if printf '%s\n%s\n%s\n' "$bp" "$bv" "$bm" > "$bf" 2>/dev/null; then
     return 0
   fi
   log "backup failed: $bp"
+  return 1
+}
+
+# 还原一个备份文件；成功才删。先写值，再恢复原权限。
+restore_backup_file() {
+  rb_bf=$1
+  rb_p=$(sed -n '1p' "$rb_bf" 2>/dev/null)
+  rb_v=$(sed -n '2p' "$rb_bf" 2>/dev/null)
+  rb_m=$(sed -n '3p' "$rb_bf" 2>/dev/null)
+  if [ -z "$rb_p" ] || [ -z "$rb_v" ]; then
+    log "backup file malformed, dropped: $rb_bf"
+    rm -f "$rb_bf"
+    return 0
+  fi
+  if write_node_chmod "$rb_p" "$rb_v"; then
+    # 只有 GPU 节点会被模块主动锁 0444，才需要按备份里的原权限恢复；
+    # CPU 节点保持 write_node_chmod 的旧语义：写前是什么权限，写完还回什么权限。
+    case "$rb_p" in
+      "$SYS_ROOT"/class/devfreq/*|"$SYS_ROOT"/class/kgsl/*)
+        [ -n "$rb_m" ] && chmod "$rb_m" "$rb_p" 2>/dev/null
+        ;;
+    esac
+    return 0
+  fi
   return 1
 }
 
@@ -536,7 +683,7 @@ restore_all() {
   fi
   RA_FAIL=0
   RA_CLAMPED=0
-  for stage in governor max_freq min_freq hispeed online; do
+  for stage in governor max_gpuclk max_freq min_freq hispeed online; do
     for bf in "$BK"/*; do
       [ -f "$bf" ] || continue
       case "$bf" in
@@ -550,7 +697,7 @@ restore_all() {
         rm -f "$bf"
         continue
       fi
-      if write_node_chmod "$p" "$v"; then
+      if restore_backup_file "$bf"; then
         # 写成功后立刻回读：部分 ROM 会在写入后几毫秒内再次夹紧，
         # 回读能让日志反映真实结果，而不是只信 write() 返回值。
         rback=$(node_get "$p" 2>/dev/null | tr -d ' \t\r')
@@ -1428,6 +1575,12 @@ apply_level() {
         log "gpu $gname: max_freq backup failed, skip"
         continue
       fi
+      # KGSL 伴生节点存在时一起备份；备份失败就不动它，max_freq 仍可单独限频。
+      gkg=$(gpu_kgsl_node "$gdir")
+      if [ -n "$gkg" ] && ! backup_node "$gkg"; then
+        log "gpu $gname: max_gpuclk backup failed, companion skipped"
+        gkg=''
+      fi
       # extreme：max 备份完成后，再把 min 下探到最低可用档
       # （避免 max 低于 min 被夹）。
       if [ "$lvl" = "extreme" ]; then
@@ -1491,6 +1644,16 @@ apply_level() {
       gname=${gd%/}
       gname=${gname##*/}
       if write_node_chmod "${gd}max_freq" "$geff"; then
+        # KGSL 联动节点一起写：只写 devfreq 时，ColorOS 从 max_gpuclk
+        # 回写会连带把 max_freq 抬回 903MHz。写失败不破坏 max_freq 限频，
+        # 由 5 秒快速护栏继续补写。
+        gkg=$(gpu_kgsl_node "$gd")
+        if [ -n "$gkg" ]; then
+          if ! write_node_chmod "$gkg" "$geff"; then
+            log "gpu $gname: max_gpuclk write failed (max_freq applied)"
+          fi
+        fi
+        gpu_lock_pair "$gd"
         PAIRS="${PAIRS}gpu:$gname $gwant
 "
         [ "$WNC_USED_CHMOD" = "1" ] && log "gpu $gname max=$geff (chmod fallback)"
@@ -1510,12 +1673,18 @@ EOF
         for gnode in max_freq min_freq; do
           bf="$BK/$(esc_path "${gdir}${gnode}")"
           [ -f "$bf" ] || continue
-          p=$(sed -n '1p' "$bf" 2>/dev/null)
-          v=$(sed -n '2p' "$bf" 2>/dev/null)
-          if [ -n "$p" ] && [ -n "$v" ] && write_node_chmod "$p" "$v" >/dev/null 2>&1; then
+          if restore_backup_file "$bf"; then
             rm -f "$bf"
           fi
         done
+        gkg=$(gpu_kgsl_node "$gdir")
+        if [ -n "$gkg" ]; then
+          bf="$BK/$(esc_path "$gkg")"
+          [ -f "$bf" ] || continue
+          if restore_backup_file "$bf"; then
+            rm -f "$bf"
+          fi
+        fi
       done
       # state 不得保留 gpu: 行：本批次未生效，否则 WebUI 显示"已限频"、
       # 漂移检测也会拿不存在的目标比对。
@@ -1544,6 +1713,11 @@ EOF
     offline_top_cores
   fi
   set_state "$lvl" "$PAIRS"
+  if [ "$CFG_GPU_SAVE" = "1" ] && [ "${GPU_N:-0}" -gt 0 ] 2>/dev/null; then
+    FAST_GPU_ACTIVE=1
+  else
+    FAST_GPU_ACTIVE=0
+  fi
   # gpu_applied 打实际成功写入的 GPU 数（回滚时为 0），不再只打开关值
   log "applied level=$lvl core_off=$CFG_CORE_OFF gpu_save=$CFG_GPU_SAVE gpu_applied=${GPU_N:-0} temp=${BAT_TEMP:-NA}"
   health_write "$(health_state)"
@@ -1553,6 +1727,7 @@ EOF
 # ---------- 决策 ----------
 decide_and_apply() {
   load_config
+  FAST_GPU_ACTIVE=0
   log_config_diag
   GOV_FALLBACK=0
   [ -f "$STATE" ] && grep -q '^GOVFALLBACK 1$' "$STATE" 2>/dev/null && GOV_FALLBACK=1
@@ -1785,6 +1960,9 @@ decide_and_apply() {
                 if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
                   if [ "$dcur" -gt "$dmin" ] 2>/dev/null; then
                     if repair_node "$dp" "$dmin"; then
+                      case "$dpol" in
+                        gpu:*) gpu_lock_pair "$gdp" ;;
+                      esac
                       dclamped="$dclamped $dpol:$dtgt->$dmin(min);"
                     else
                       dblocked="$dblocked $dpol:target=$dtgt<min=$dmin;"
@@ -1810,6 +1988,9 @@ decide_and_apply() {
             if guard_should_repair "$dpol"; then
               if repair_node "$dp" "$dtgt"; then
                 guard_record "$dpol"
+                case "$dpol" in
+                  gpu:*) gpu_lock_pair "$gdp" ;;
+                esac
                 drepaired="$drepaired $dpol:$dcur->$dtgt"
               else
                 guard_record "$dpol"
@@ -1900,6 +2081,13 @@ decide_and_apply() {
     restore_all
   fi
 
+  # 稳态 active 不重套用时，apply_level 未被调用，但 GPU 目标仍有效；
+  # 打开快速护栏，让 5 秒分段唤醒能补写 ColorOS 在轮询间隙抬高的节点。
+  if [ "$active" = "1" ] && [ "$CFG_GPU_SAVE" = "1" ] \
+    && grep -q '^gpu:' "$STATE" 2>/dev/null; then
+    FAST_GPU_ACTIVE=1
+  fi
+
   # 自适应轮询：空闲（未激活）且电量远离阈值时拉长间隔，减少自身唤醒耗电；
   # 靠近阈值、已激活、电量不可读时用正常间隔，保证响应速度。
   # 开了息屏省电时不拉伸：息屏后必须按 poll 节奏尽快进入省电，
@@ -1928,6 +2116,9 @@ sleep_chunked() {
     [ "$st_chunk" -gt 5 ] && st_chunk=5
     sleep "$st_chunk" 2>/dev/null || return 0
     st_done=$(( st_done + st_chunk ))
+    # 分段唤醒本来就每 5 秒一次，顺带检查 GPU 是否被 ColorOS 抬高；
+    # 只在 active 且有 GPU 目标时生效，不增加额外唤醒。
+    [ "$FAST_GPU_ACTIVE" = "1" ] && gpu_fast_guard
   done
   return 0
 }
@@ -1936,6 +2127,15 @@ sleep_chunked() {
 load_config
 log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH drift_repair=$CFG_DRIFT_REPAIR gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}]"
 log_config_diag
+# 回归/自检钩子：只跑一次 GPU 快速护栏后退出，不进入主循环。
+if [ "${PHONESAVER_FAST_TICK_ONCE:-0}" = "1" ]; then
+  FAST_GPU_ACTIVE=0
+  if [ "$CFG_GPU_SAVE" = "1" ] && grep -q '^gpu:' "$STATE" 2>/dev/null; then
+    FAST_GPU_ACTIVE=1
+  fi
+  gpu_fast_guard
+  exit 0
+fi
 NEXT_SLEEP=$CFG_POLL
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
   decide_and_apply
