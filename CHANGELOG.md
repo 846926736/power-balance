@@ -130,6 +130,14 @@ TS ...
 - **还原链路补齐**：`restore_all` 增加 `max_gpuclk` 阶段，GPU 原子回滚同时还原 `max_freq`、`min_freq`、`max_gpuclk`。
 - **兼容性**：没有 KGSL 伴生节点的 Mali / g3d / gpufreq 设备保持初版行为；CPU 主逻辑、配置项、state 格式不变。
 
+### 10. 安装向导：音量键两个入口
+
+- **音量下键**：打开酷安作者主页，仍按“`coolapk://` 深链 → 指定包名的 https → 系统浏览器”三级回退。
+- **音量上键**：跳转 QQ 反馈群 `517697821`，走 `mqqapi://card/show_pslcard` 群名片；QQ 不接这个链接时退回拉起 QQ 主界面，群号同时打印在刷入页，可手动搜索。
+- **10 秒内二选一**，不按键直接继续，任何一个键都不会阻塞安装；未装酷安 / 未装 QQ 时只打印地址与群号。
+- 群号可用环境变量 `PS_QQ_GROUP` 覆盖，链接可用 `PS_QQ_SCHEME` 覆盖，方便换成正式的群邀请链接。
+- 只改安装流程，`service.sh`、WebUI、配置项都不动，版本继续是 `v2.8.0 / versionCode 23`。
+
 ## 兼容性
 
 - 最低 Magisk 20.4+；两台实测机为 Magisk 31.1。
@@ -145,6 +153,14 @@ TS ...
 - WebUI 回归：**153/153 通过**。
 - `dash -n`：service / customize / action / uninstall 全部通过。
 - 成品包 `unzip -t`：通过。
+
+安装向导用假 `am` / `pm` / `getevent` 跑了四个分支：
+
+- 音量下 + 已装酷安：只发一条 `coolapk://www.coolapk.com/u/1361950 -p com.coolapk.market`。
+- 音量下 + 未装酷安：回退 `https://www.coolapk.com/u/1361950`。
+- 音量上 + 已装 QQ：发出 `mqqapi://card/show_pslcard?...uin=517697821&card_type=group...`，带 `-p com.tencent.mobileqq`。
+- 音量上 + 未装 QQ：不误发链接，提示“未检测到 QQ，请手动搜索群号 517697821”。
+- 不按键：0 条 `am` 调用，直接继续安装。
 
 ### 真机
 
@@ -164,14 +180,15 @@ TS ...
 
 ## 成品
 
-- 模块包：`power-balance-magisk-v2.8.0-fix.zip`
-- 大小：82,326 bytes
-- SHA256：`1a160221fd5a0bb894a0d39285091f1925628b379aaf90ee87ff35631fb2bed8`
+- 模块包：`power-balance-magisk-v2.8.0-fix2.zip`
+- 大小：82,738 bytes
+- SHA256：`274167ac1e56d2a14c5b10cfd31ccf22b049a667ded10d3839670471c809dea4`
+- `customize.sh` SHA256：`0169fd27064b79d8e4fe783a74d7aad2256319f8fbe06a60e79a57b89aefd879`
 - `service.sh` SHA256：`706aa082a1100f91e0b05443c24e0e48812a24261045497e6d54a345708eb02a`
-- 源码包：`power-balance-src-v2.8.0-fix.tar.gz`
-- 源码包大小：106,802 bytes
-- 源码包 SHA256：`c6f2a5b70842fd5c5cd4fedc134ebe5d2ff5b2824fd9eab3b351365da62254af`
+- 源码包：`power-balance-src-v2.8.0-fix2.tar.gz`
+- 源码包大小：101,023 bytes
+- 源码包 SHA256：`eb3a339a7d33887675cd1ca2a4fedb43e413917780e6ae3bcf1b1453c4f813c8`
 
 ## 说明
 
-2.8.0 修复版保持 `v2.8.0 / versionCode 23`，不改变“低电量/息屏降频、条件结束还原”的核心，只把 GPU 这条链路补完整：KGSL 双节点同写、只读锁、5 秒快速护栏、权限备份还原。CPU 和其他 GPU 平台仍按 2.8.0 初版的逻辑运行。
+2.8.0 修复版保持 `v2.8.0 / versionCode 23`，不改变“低电量/息屏降频、条件结束还原”的核心，只把 GPU 这条链路补完整：KGSL 双节点同写、只读锁、5 秒快速护栏、权限备份还原。CPU 和其他 GPU 平台仍按 2.8.0 初版的逻辑运行。刷入页新增音量下开酷安、音量上跳 QQ 群两个入口，只是安装向导的便利项。

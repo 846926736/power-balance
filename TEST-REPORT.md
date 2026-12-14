@@ -45,7 +45,7 @@
 - `dash -n customize.sh`：通过
 - `dash -n action.sh`：通过
 - `dash -n uninstall.sh`：通过
-- `unzip -t power-balance-magisk-v2.8.0-fix.zip`：通过
+- `unzip -t power-balance-magisk-v2.8.0-fix2.zip`：通过
 
 ## 3. 真机验证
 
@@ -164,3 +164,17 @@ CPU 侧仍按原逻辑还原；7 Pro 的 ROM 在停服务后会把 `policy0/4/7`
 ## 5. 结论
 
 v2.8.0 修复版在 Ace 3 Pro 上把 GPU 从“每 70 秒拉锯、x4 退避后长时间停在 903MHz”改为“双节点同锁 + 5 秒内补回”；在 7 Pro 上同样能把 KGSL 侧回写压回目标。模块回归 60/60、WebUI 153/153，双机应用与还原均通过。
+
+## 安装向导音量键（fix2）
+
+用假 `am` / `pm` / `getevent` 跑通五个分支，均为 `rc=0`、不阻塞安装：
+
+| 分支 | 期望 | 结果 |
+|---|---|---|
+| 音量下 + 已装酷安 | 只发一条 `coolapk://www.coolapk.com/u/1361950 -p com.coolapk.market` | 通过 |
+| 音量下 + 未装酷安 | 回退 `https://www.coolapk.com/u/1361950` | 通过 |
+| 音量上 + 已装 QQ | 发 `mqqapi://card/show_pslcard...uin=517697821&card_type=group...`，带 `-p com.tencent.mobileqq` | 通过 |
+| 音量上 + 未装 QQ | 不发链接，提示“未检测到 QQ，请手动搜索群号 517697821” | 通过 |
+| 不按键 | 0 条 `am` 调用，直接继续 | 通过 |
+
+`dash -n customize.sh` 通过；模块包 `unzip -t` 通过，包内 `customize.sh` 哈希与构建目录一致（`0169fd27...`）。
