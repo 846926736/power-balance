@@ -1,6 +1,6 @@
 id=power-balance
 name=续航天平 PowerBalance
-version=v2.8.0
-versionCode=23
+version=v2.8.1
+versionCode=24
 author=酷安：一颗初心
-description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原。GPU 自动识别 kgsl/Mali/g3d/gpufreq 等主流平台，机型无关。v2.8.0 修复版针对 ColorOS/KGSL 增加 max_freq 与 max_gpuclk 双节点同写同锁、5 秒 GPU 快速护栏和权限备份还原，彻底压住 GPU 被反复抬回 903MHz。作者：酷安@一颗初心
+description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原。GPU 自动识别 kgsl/Mali/g3d/gpufreq 等主流平台，机型无关。v2.8.1 优化 ROM 更严限频日志降噪、KGSL 还原回读顺序，识别 Uperf 等外部 CPU 调度器（跳过 CPU 仅保留 GPU），WebUI 新增 QQ 反馈群 517697821。作者：酷安@一颗初心

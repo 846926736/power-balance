@@ -20,6 +20,11 @@ GUARD_DIR="$MODDIR/guard"
 APPLY_LIMITS=""
 GUARD_HEALTH=""
 GOV_HEALTH=""
+# v2.8.1：ROM 压得比目标更低时不再刷进/出日志，只累计到 health 摘要。
+STRICT_HITS=0
+STRICT_DETAIL=""
+# v2.8.1：检测到第三方 CPU 调度器（如 Uperf）时跳过 CPU 限频，只保留 GPU。
+EXT_CPU=""
 
 # ---------- 日志 ----------
 log() {
@@ -103,12 +108,16 @@ health_state() {
   esac
   hh_gov=0
   [ "$GOV_FALLBACK" = "1" ] && hh_gov=1
+  hh_ext=0
+  [ -n "$EXT_CPU" ] && hh_ext=1
   if [ -n "$GUARD_HEALTH" ]; then
     echo guarded
-  elif [ "$hh_lim" = "1" ] && [ "$hh_gov" = "1" ]; then
+  elif [ "$hh_lim" = "1" ] && { [ "$hh_gov" = "1" ] || [ "$hh_ext" = "1" ]; }; then
     echo mixed
   elif [ "$hh_lim" = "1" ]; then
     echo limited
+  elif [ "$hh_ext" = "1" ]; then
+    echo external
   elif [ "$hh_gov" = "1" ]; then
     echo gov
   else
@@ -124,7 +133,7 @@ health_write() {
   hw_state=$1
   hw_hit_bucket=$DRIFT_HITS
   hw_sup_bucket=$DRIFT_SUPPRESSED
-  hw_sig="$hw_state|$LOG_LAST_DRIFT_KEY|$APPLY_LIMITS|$GUARD_HEALTH|$GOV_HEALTH|$hw_hit_bucket|$hw_sup_bucket"
+  hw_sig="$hw_state|$LOG_LAST_DRIFT_KEY|$APPLY_LIMITS|$GUARD_HEALTH|$GOV_HEALTH|$hw_hit_bucket|$hw_sup_bucket|$STRICT_HITS|$STRICT_DETAIL|$EXT_CPU"
   [ "$hw_sig" = "$HEALTH_SIG" ] && return 0
   {
     printf 'STATE %s\n' "$hw_state"
@@ -136,6 +145,9 @@ health_write() {
     printf 'GOV %s\n' "$GOV_HEALTH"
     printf 'LIMITS %s\n' "$APPLY_LIMITS"
     printf 'GUARD %s\n' "$GUARD_HEALTH"
+    printf 'STRICT %s\n' "$STRICT_HITS"
+    printf 'STRICT_DETAIL %s\n' "$STRICT_DETAIL"
+    printf 'EXTCPU %s\n' "$EXT_CPU"
     printf 'TS %s\n' "$(date '+%F %T')"
   } > "$HEALTH.tmp" 2>/dev/null && mv -f "$HEALTH.tmp" "$HEALTH" 2>/dev/null
   HEALTH_SIG=$hw_sig
@@ -683,7 +695,13 @@ restore_all() {
   fi
   RA_FAIL=0
   RA_CLAMPED=0
-  for stage in governor max_gpuclk max_freq min_freq hispeed online; do
+  RA_TMP="$MODDIR/.restore_$$.tmp"
+  : > "$RA_TMP" 2>/dev/null
+  # v2.8.1：先按阶段全部写回（max_freq 先于 KGSL 伴生 max_gpuclk），
+  # 等所有节点写完后再统一回读。KGSL 两个节点联动，写第一个时可能
+  # 被另一个当前值暂时夹住，逐文件立刻回读会把正常的联动误报成
+  # "ROM clamped"；延迟到全部写完后校验才能反映最终值。
+  for stage in governor max_freq min_freq max_gpuclk hispeed online; do
     for bf in "$BK"/*; do
       [ -f "$bf" ] || continue
       case "$bf" in
@@ -698,24 +716,29 @@ restore_all() {
         continue
       fi
       if restore_backup_file "$bf"; then
-        # 写成功后立刻回读：部分 ROM 会在写入后几毫秒内再次夹紧，
-        # 回读能让日志反映真实结果，而不是只信 write() 返回值。
-        rback=$(node_get "$p" 2>/dev/null | tr -d ' \t\r')
-        if [ -n "$rback" ] && [ "$rback" != "$v" ]; then
-          RA_CLAMPED=$((RA_CLAMPED + 1))
-          log "restored $p=$v readback=$rback (ROM clamped after write)"
-        elif [ "$WNC_USED_CHMOD" = "1" ]; then
-          log "restored $p=$v (chmod fallback)"
-        else
-          log "restored $p=$v"
-        fi
-        rm -f "$bf"
+        printf '%s|%s|%s|%s\n' "$bf" "$p" "$v" "$WNC_USED_CHMOD" >> "$RA_TMP"
       else
         RA_FAIL=1
         log "RESTORE FAILED: $p (expected $v); backup kept for retry"
       fi
     done
   done
+  if [ -s "$RA_TMP" ]; then
+    while IFS='|' read -r rbf rp rv rwc; do
+      [ -n "$rbf" ] && [ -n "$rp" ] || continue
+      rback=$(node_get "$rp" 2>/dev/null | tr -d ' \t\r')
+      if [ -n "$rback" ] && [ "$rback" != "$rv" ]; then
+        RA_CLAMPED=$((RA_CLAMPED + 1))
+        log "restored $rp=$rv readback=$rback (ROM clamped after write)"
+      elif [ "$rwc" = "1" ]; then
+        log "restored $rp=$rv (chmod fallback)"
+      else
+        log "restored $rp=$rv"
+      fi
+      rm -f "$rbf"
+    done < "$RA_TMP"
+  fi
+  rm -f "$RA_TMP" 2>/dev/null
   if [ "$RA_CLAMPED" -gt 0 ]; then
     log "restore: $RA_CLAMPED node(s) clamped by ROM; original values may not be fully restored"
   fi
@@ -1173,6 +1196,9 @@ set_state() { # $1=level $2=多行 "<key> 目标频率" 文本（末尾自带换
     if [ "$GOV_FALLBACK" = "1" ]; then
       printf 'GOVFALLBACK 1\n'
     fi
+    if [ -n "$EXT_CPU" ]; then
+      printf 'EXTCPU %s\n' "$EXT_CPU"
+    fi
   } > "$STATE.tmp" 2>/dev/null && mv -f "$STATE.tmp" "$STATE" 2>/dev/null
   return 0
 }
@@ -1349,6 +1375,39 @@ vendor_governors() {
   printf '%s' "$vg_out"
 }
 
+# v2.8.1：检测会接管 CPU 调度的外部性能服务（当前已知 Uperf）。
+# 这类服务把 governor 切到 powersave 并持续改 scaling_min_freq；
+# 模块再写 CPU 上限只会每轮被拦住或压得更低，日志/health 永远 limited。
+# 识别到运行时跳过 CPU 限频，只保留 GPU 限频，并明确标记升级为外部接管。
+detect_external_cpu() {
+  dec_name=''
+  case "${PHONESAVER_EXT_CPU:-}" in
+    1) dec_name=uperf ;;
+    '')
+      if command -v pidof >/dev/null 2>&1; then
+        if pidof uperf >/dev/null 2>&1; then
+          dec_name=uperf
+        fi
+      fi
+      # Uperf 模块开机启动比 late_start service 晚，第一轮可能还看不到进程；
+      # 已启用且未标记 disable/remove 时提前按外部接管处理，避免开机先写一遍
+      # CPU 限频、等 Uperf 起来再还原造成无意义的 clamped 日志。
+      if [ -z "$dec_name" ] && [ -d /data/adb/modules/uperf ] \
+        && [ ! -e /data/adb/modules/uperf/disable ] \
+        && [ ! -e /data/adb/modules/uperf/remove ]; then
+        dec_name=uperf
+      fi
+      if [ -z "$dec_name" ]; then
+        for dec_f in /proc/[0-9]*/comm; do
+          [ -r "$dec_f" ] || continue
+          [ "$(cat "$dec_f" 2>/dev/null)" = "uperf" ] && { dec_name=uperf; break; }
+        done
+      fi
+      ;;
+  esac
+  printf '%s' "$dec_name"
+}
+
 # 对全部 policy 应用某一档位（集群差异化：小核压更狠、大核留余量）
 # 小核（cpuinfo_max_freq 最低的集群）跑的后台任务最多，压它收益最大；
 # 大核（最高的集群）承担前台交互，留余量避免掉帧。极限档全部压到最低。
@@ -1365,9 +1424,18 @@ apply_level() {
   PAIRS=''
   CPU_FAIL=0
   APPLY_LIMITS=''
+  STRICT_HITS=0
+  STRICT_DETAIL=""
+  # v2.8.1：外部 CPU 调度器接管时本轮不计算/不写入 CPU 目标，直接进入 GPU 部分。
+  cpu_pols=''
+  if [ -n "$EXT_CPU" ]; then
+    log "cpu: external controller $EXT_CPU active; skip CPU limiting (GPU only)"
+  else
+    cpu_pols=$(policy_list)
+  fi
   # 先收集各集群 hwmax，分出 小核/中核/大核
   hm_min='' ; hm_max=0
-  for pol in $(policy_list); do
+  for pol in $cpu_pols; do
     hm=$(node_get "$SYS_ROOT/devices/system/cpu/cpufreq/$pol/cpuinfo_max_freq")
     case "$hm" in
       ''|*[!0-9]*) continue ;;
@@ -1375,7 +1443,7 @@ apply_level() {
     if [ -z "$hm_min" ] || [ "$hm" -lt "$hm_min" ] 2>/dev/null; then hm_min=$hm; fi
     [ "$hm" -gt "$hm_max" ] 2>/dev/null && hm_max=$hm
   done
-  for pol in $(policy_list); do
+  for pol in $cpu_pols; do
     pd="$SYS_ROOT/devices/system/cpu/cpufreq/$pol"
     hm=$(node_get "$pd/cpuinfo_max_freq")
     pct=$pm
@@ -1729,6 +1797,7 @@ decide_and_apply() {
   load_config
   FAST_GPU_ACTIVE=0
   log_config_diag
+  EXT_CPU=$(detect_external_cpu)
   GOV_FALLBACK=0
   [ -f "$STATE" ] && grep -q '^GOVFALLBACK 1$' "$STATE" 2>/dev/null && GOV_FALLBACK=1
   [ "$GOV_FALLBACK" = "1" ] && [ -z "$GOV_HEALTH" ] && GOV_HEALTH="active"
@@ -1884,14 +1953,23 @@ decide_and_apply() {
         fi
         ;;
     esac
+    st_ext=$(sed -n 's/^EXTCPU //p' "$STATE" 2>/dev/null | head -n 1)
+    ext_mismatch=0
+    if [ "$st_ext" != "$EXT_CPU" ]; then
+      ext_mismatch=1
+    fi
     if [ "$active" = "0" ]; then
       apply_level "$eff_level"
     elif [ "$(saver_level)" != "$eff_level" ] || [ "$gpu_mismatch" = "1" ] \
-      || [ "$st_sig" != "$cur_sig" ]; then
+      || [ "$st_sig" != "$cur_sig" ] || [ "$ext_mismatch" = "1" ]; then
       if [ "$st_sig" != "$cur_sig" ]; then
         GOV_FALLBACK=0
         GOV_HEALTH=""
         log "apply config changed; re-applying from originals"
+      elif [ "$ext_mismatch" = "1" ]; then
+        GOV_FALLBACK=0
+        GOV_HEALTH=""
+        log "external cpu controller changed (was=${st_ext:-none} now=${EXT_CPU:-none}); re-applying from originals"
       else
         log "config changed; re-applying from originals"
       fi
@@ -1903,6 +1981,7 @@ decide_and_apply() {
       # 避免和省电目标/温控打架。
       set -- $(tail -n +3 "$STATE" 2>/dev/null)
       dmsg=''
+      dstrict=''
       dkey=''
       dkey_cpu=''
       dkey_gpu=''
@@ -2003,19 +2082,17 @@ decide_and_apply() {
             dmsg="$dmsg $dpol max=$dcur target=$dtgt;"
           fi
         else
-          # ROM 压得比目标更低：保持，不反向抬高。
-          case "$dpol" in
-            gpu:*) dkey_gpu="gpu:limit" ;;
-            *) dkey_cpu="cpu:limit" ;;
-          esac
+          # ROM/温控压得比目标更低：保持，不反向抬高。
+          # v2.8.1：这种情况不是模块被绕过，只是 ROM 更严格，不再写进/出
+          # drift 日志刷屏，只累计到 health 的 STRICT 摘要供 WebUI 展示。
           guard_forget "$dpol"
-          dmsg="$dmsg $dpol max=$dcur below-target=$dtgt;"
+          dstrict="$dstrict $dpol:max=$dcur<target=$dtgt;"
         fi
       done
       # governor 漂移：部分 ROM 的 walt/性能服务会在模块写入后改回去。
       # v2.8.0 先识别厂商自管调度器（uag/walt/scx），有就本会话只降频；
       # 没有厂商调度器时再按“检测到覆盖后回退”处理，避免误导性重试日志。
-      if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$eff_level" != "light" ] && [ "$GOV_FALLBACK" != "1" ]; then
+      if [ -z "$EXT_CPU" ] && [ "$CFG_GOV_SWITCH" = "1" ] && [ "$eff_level" != "light" ] && [ "$GOV_FALLBACK" != "1" ]; then
         gfound=0
         for gpol in $(policy_list); do
           gpd="$SYS_ROOT/devices/system/cpu/cpufreq/$gpol"
@@ -2051,6 +2128,13 @@ decide_and_apply() {
           dmsg="$dmsg gov-fallback;"
           dkey_gov="$dkey_gov gov:fallback"
         fi
+      fi
+      if [ -n "$dstrict" ]; then
+        STRICT_HITS=$((STRICT_HITS + 1))
+        STRICT_DETAIL=$dstrict
+      else
+        STRICT_HITS=0
+        STRICT_DETAIL=""
       fi
       [ -n "$drepaired" ] && dmsg="$dmsg repaired:$drepaired;"
       [ -n "$dclamped" ] && dmsg="$dmsg clamped:$dclamped;"
