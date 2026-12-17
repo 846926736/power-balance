@@ -166,6 +166,7 @@
   .health-badge[data-state="guarded"]{color:#93d7ff;background:rgba(56,189,248,.09);border-color:rgba(56,189,248,.26);}
   .health-badge[data-state="gov"]{color:#d3c4ff;background:rgba(167,139,250,.1);border-color:rgba(167,139,250,.26);}
   .health-badge[data-state="mixed"]{color:#f3b9c8;background:rgba(251,113,133,.08);border-color:rgba(251,113,133,.24);}
+  .health-badge[data-state="external"]{color:#a5e8ff;background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.28);}
   .health-badge[data-state="unknown"]{color:var(--muted);background:rgba(255,255,255,.04);border-color:var(--line);}
   .health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px;}
   .health-item{
@@ -377,6 +378,32 @@
   }
   .quark-btn:active{transform:scale(.97);background:rgba(196,181,253,.14);border-color:rgba(196,181,253,.55);}
   .quark-btn .arrow{color:#c4b5fd;font-size:12px;line-height:1;}
+  /* v2.8.1 QQ 反馈群 */
+  .qq-card{
+    position:relative;overflow:hidden;
+    border-color:rgba(56,189,248,.25);
+    background:
+      radial-gradient(220px 140px at 100% 0%, rgba(56,189,248,.14), transparent 70%),
+      linear-gradient(135deg, rgba(56,189,248,.075), rgba(18,24,31,.94) 60%, rgba(94,234,212,.04));
+  }
+  .qq-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:11px;}
+  .qq-copy{flex:1;min-width:150px;}
+  .qq-num{font-size:21px;line-height:1.25;font-weight:700;letter-spacing:.09em;color:#e8f8ff;font-variant-numeric:tabular-nums;}
+  .qq-hint{font-size:11px;line-height:1.6;color:#93a4b7;margin-top:3px;}
+  .qq-btn{
+    cursor:pointer;font-family:inherit;flex:none;margin:0;
+    border-color:rgba(56,189,248,.42);
+    background:linear-gradient(135deg,rgba(56,189,248,.22),rgba(56,189,248,.09));
+    color:#e8f8ff;
+    box-shadow:0 10px 22px -14px rgba(56,189,248,.55),inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .qq-btn:active{transform:scale(.97);background:rgba(56,189,248,.2);border-color:rgba(56,189,248,.6);}
+  .qq-btn .arrow{color:#7dd3fc;font-size:12px;line-height:1;}
+  @media (max-width:520px){
+    .qq-row{align-items:stretch;}
+    .qq-copy{min-width:100%;}
+    .qq-btn{width:100%;}
+  }
 
   /* ---------- 打赏弹窗 ---------- */
   .modal{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;padding:18px;}
@@ -536,7 +563,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.8.0</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.1</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -595,12 +622,12 @@
           <path d="m8.7 12.1 2.1 2.1 4.5-4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
-      <div style="flex:1;min-width:0;"><h2>运行健康</h2><p>目标达成、ROM 接管与日志降噪</p></div>
+      <div style="flex:1;min-width:0;"><h2>运行健康</h2><p>目标达成、外部接管与日志降噪</p></div>
       <span class="health-badge" id="healthBadge" data-state="unknown">读取中</span>
     </div>
     <div class="health-grid">
       <div class="health-item"><span>频率目标</span><b id="healthTarget">—</b></div>
-      <div class="health-item"><span>ROM 接管</span><b id="healthGov">—</b></div>
+      <div class="health-item"><span>外部接管</span><b id="healthGov">—</b></div>
       <div class="health-item"><span>重复漂移</span><b id="healthDrift">—</b></div>
     </div>
     <div class="health-detail" id="healthDetail">—</div>
@@ -623,6 +650,26 @@
     <div class="data-block">
       <div class="data-head"><span>GPU 设备</span><span class="tag on" id="gpuTag">✓ 已纳入 · 当前 / 上限</span></div>
       <div class="data-body" id="gpuText">—</div>
+    </div>
+  </section>
+
+  <!-- QQ 反馈群 -->
+  <section class="card qq-card" id="qqCard">
+    <div class="section-head">
+      <div class="s-icon">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M5 6.2A2.2 2.2 0 0 1 7.2 4h9.6A2.2 2.2 0 0 1 19 6.2v7.1a2.2 2.2 0 0 1-2.2 2.2H10l-4 3.1v-3.1A2.2 2.2 0 0 1 5 13.3V6.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M8.5 9.2h7M8.5 12h4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div style="flex:1;min-width:0;"><h2>QQ 反馈群</h2><p>日志反馈 · 机型适配交流</p></div>
+    </div>
+    <div class="qq-row">
+      <div class="qq-copy">
+        <div class="qq-num">517697821</div>
+        <div class="qq-hint">点击右侧按钮直接拉起 QQ 群；未安装 QQ 时可在 QQ 内搜索群号加入。</div>
+      </div>
+      <button class="author-btn qq-btn" id="qqGroupBtn" type="button" aria-label="打开 QQ 反馈群 517697821">加入 QQ 群<span class="arrow">↗</span></button>
     </div>
   </section>
 
@@ -846,6 +893,7 @@
     <div class="foot-actions">
       <a class="author-btn github-btn" id="githubLink" href="https://github.com/846926736/power-balance/releases/latest" target="_blank" rel="noopener" aria-label="打开 GitHub 更新页面">GitHub 更新<span class="arrow">↗</span></a>
       <a class="author-btn quark-btn" id="quarkLink" href="https://pan.quark.cn/s/d0f39f0fba86" target="_blank" rel="noopener" aria-label="打开夸克网盘更新页面">夸克更新<span class="arrow">↗</span></a>
+      <a class="author-btn qq-btn" id="qqGroupLink" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=517697821&amp;card_type=group&amp;source=qrcode" aria-label="打开 QQ 反馈群 517697821">QQ 反馈群<span class="arrow">↗</span></a>
       <a class="author-btn" id="authorLink" href="https://www.coolapk.com/u/1361950" target="_blank" rel="noopener">访问作者主页<span class="arrow">↗</span></a>
     </div>
     <div>所有改动可逆，停用或卸载时按原值还原</div>
@@ -1171,6 +1219,46 @@ function openQuark(e){
 }
 el("quarkLink").addEventListener("click", openQuark);
 
+/* ---- QQ 反馈群：优先拉起 QQ 群卡片，未安装 QQ 时提示手动搜索群号 ---- */
+var QQ_GROUP = "517697821";
+var QQ_PKG = "com.tencent.mobileqq";
+var QQ_SCHEME = "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=" + QQ_GROUP + "&card_type=group&source=qrcode";
+function qqCmd(){
+  var appScheme = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '" + QQ_SCHEME + "' -p " + QQ_PKG + " -f 0x10000000 >/dev/null 2>&1";
+  var generic = "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '" + QQ_SCHEME + "' -f 0x10000000 >/dev/null 2>&1";
+  return "if pm path " + QQ_PKG + " >/dev/null 2>&1; then " + appScheme + " || " + generic + "; else echo PB_NO_QQ; fi";
+}
+function fallbackQQ(){
+  var copied = false;
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      copied = true;
+      navigator.clipboard.writeText(QQ_GROUP).then(function(){
+        toast("已复制 QQ 群号 " + QQ_GROUP);
+      }, function(){
+        toast("QQ 反馈群：" + QQ_GROUP);
+      });
+    }
+  }catch(e){ copied = false; }
+  if(!copied) toast("QQ 反馈群：" + QQ_GROUP);
+}
+function openQQGroup(e){
+  if(e && e.preventDefault) e.preventDefault();
+  if(bridge){
+    runSh(qqCmd()).then(function(r){
+      if(r && String(r.stdout || "").indexOf("PB_NO_QQ") >= 0){
+        toast("未检测到 QQ，请搜索群号 " + QQ_GROUP + " 加入");
+      }else{
+        toast("正在打开 QQ 群 " + QQ_GROUP);
+      }
+    });
+    return;
+  }
+  fallbackQQ();
+}
+if(el("qqGroupBtn")) el("qqGroupBtn").addEventListener("click", openQQGroup);
+if(el("qqGroupLink")) el("qqGroupLink").addEventListener("click", openQQGroup);
+
 /* ---- 打赏弹窗 ---- */
 var donateModal = el("donateModal");
 var donateBtn = el("donateBtn");
@@ -1452,7 +1540,7 @@ async function doRefresh(){
   }
   var hState = hp.STATE || "";
   var hBadge = el("healthBadge");
-  var hNames = {stable:"稳定", limited:"受限", guarded:"护栏", gov:"ROM 接管", mixed:"混合"};
+  var hNames = {stable:"稳定", limited:"受限", guarded:"护栏", gov:"ROM 接管", mixed:"混合", external:"外部接管"};
   function healthValue(v, gpu){
     if(!/^\d+$/.test(String(v))) return String(v);
     return gpu ? fmtHz(v) : fmtKHz(v);
@@ -1466,6 +1554,14 @@ async function doRefresh(){
     if(parseInt(a,10) < parseInt(b,10))
       return label + " 上限 " + healthValue(a,gpu) + " · 目标 " + healthValue(b,gpu);
     return label + " 被 min 抬到 " + healthValue(a,gpu) + " · 目标 " + healthValue(b,gpu);
+  }
+  function oneStrict(item){
+    var m = /^(.+):max=(\d+)<target=(\d+);?$/.exec(item);
+    if(!m) return item;
+    var label = m[1], cur = m[2], tgt = m[3];
+    var gpu = label.indexOf("gpu:") === 0;
+    if(gpu) label = label.slice(4);
+    return label + " 当前 " + healthValue(cur,gpu) + " · 目标 " + healthValue(tgt,gpu);
   }
   if(!bridge){
     hBadge.textContent = "只读";
@@ -1485,11 +1581,16 @@ async function doRefresh(){
     hBadge.textContent = hNames[hState] || hState;
     hBadge.setAttribute("data-state", hNames[hState] ? hState : "unknown");
     var limitItems = (hp.LIMITS || "").trim().split(/\s+/).filter(function(x){ return x.length > 0; });
-    el("healthTarget").textContent = limitItems.length ? (limitItems.length + " 项受限") : "全部达成";
+    var strictItems = (hp.STRICT_DETAIL || "").trim().split(/\s+/).filter(function(x){ return x.length > 0; });
+    var strictHits = parseInt(hp.STRICT || "0", 10) || 0;
+    el("healthTarget").textContent = limitItems.length ? (limitItems.length + " 项受限")
+      : (strictItems.length ? ("ROM 更严 " + strictItems.length + " 项") : "全部达成");
     var govRaw = hp.GOV || "";
+    var extCpu = (hp.EXTCPU || "").trim();
     var govShow = govRaw.replace(/^vendor:/, "").replace(/^override:/, "");
     if(govRaw === "active") govShow = "已接管";
-    el("healthGov").textContent = govRaw ? ((govShow || "仅降频") + " · 仅降频") : "无";
+    el("healthGov").textContent = extCpu ? (extCpu + " · 跳过 CPU")
+      : (govRaw ? ((govShow || "仅降频") + " · 仅降频") : "无");
     var hits = parseInt(hp.HITS || "0", 10) || 0;
     var sup = parseInt(hp.SUPPRESSED || "0", 10) || 0;
     el("healthDrift").textContent = sup > 0 ? ("已合并 " + (sup > 999 ? "999+" : sup) + " 条") : (hits > 0 ? ("持续 " + hits + " 轮") : "无");
@@ -1500,8 +1601,16 @@ async function doRefresh(){
     if(hp.GUARD){
       bits.push("护栏退避：" + hp.GUARD.replace(/^\s+/, "") + "（按倍数降低补写频率）");
     }
+    if(extCpu){
+      bits.push("检测到外部性能调度器 " + extCpu + " 正在接管 CPU，已跳过 CPU 限频，仅保留 GPU 限频。");
+    }
     if(govRaw){
       bits.push("检测到 ROM 自管调度器，已切换为只降频，不再反复抢 governor。");
+    }
+    if(strictItems.length){
+      bits.push("ROM 当前更严格限频：" + strictItems.slice(0,3).map(oneStrict).join("；")
+        + (strictItems.length > 3 ? "；另 " + (strictItems.length - 3) + " 项" : "")
+        + (strictHits > 1 ? "（已持续 " + strictHits + " 轮，保持不反向抬高）" : "（保持不反向抬高）"));
     }
     if(!bits.length){
       bits.push(hState === "stable" ? "目标全部达成，未检测到持续漂移。" : "运行中，暂未发现需要处理的异常。");
