@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.1"
-[ -n "$APP_CODE" ] || APP_CODE="24"
+[ -n "$APP_VER" ] || APP_VER="v2.8.2"
+[ -n "$APP_CODE" ] || APP_CODE="25"
 
 # 安装时音量键快捷入口：音量下 → 酷安作者主页，音量上 → QQ 群。
 # 不支持的环境只打印地址/群号，不阻塞安装。
@@ -21,7 +21,10 @@ QQ_SCHEME=${PS_QQ_SCHEME:-mqqapi://card/show_pslcard?src_type=internal&version=1
 AM_BIN=${PS_AM:-/system/bin/am}
 PM_BIN=${PS_PM:-/system/bin/pm}
 GETEVENT_BIN=${PS_GETEVENT:-/system/bin/getevent}
-KEY_WAIT=${PS_KEY_WAIT:-10}
+KEY_WAIT=${PS_KEY_WAIT:-8}
+# 冲突模块扫描范围（测试时可改到沙箱目录）
+CS_ROOT=${PS_MODULES_ROOT:-/data/adb/modules}
+CS_UPD=${PS_MODULES_UPDATE_ROOT:-/data/adb/modules_update}
 
 ui_print " "
 ui_print "  续航天平 PowerBalance"
@@ -40,26 +43,210 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次更新 · 对比 v2.8.0"
+ui_print "  本次更新 · 对比 v2.8.1"
 ui_print " "
-ui_print "  优化与修复"
-ui_print "  · ROM 更严格限频：只累计到 health 摘要，不再每轮进/出刷屏日志"
-ui_print "  · 还原回读：全部写回后再统一校验，避免 KGSL 联动误报 clamped"
-ui_print "  · 外部调度器：识别 Uperf 接管 CPU 时跳过 CPU 限频，只保留 GPU 并标记外部接管"
-ui_print "  · WebUI 新增 QQ 反馈群入口：${QQ_GROUP}，一键拉起 QQ 群卡片"
-ui_print "  · WebUI 运行健康展示 ROM 更严限频与外部接管详情"
+ui_print "  新增"
+ui_print "  · 冲突模块检测：列出同时修改 CPU/GPU 频率的模块，音量上键可一键标记删除"
+ui_print "  · 默认配置可选：升级时音量上键改用默认配置，原配置备份为 config.bak"
+ui_print "  · WebUI 新增「冲突模块」卡片：禁用 / 删除 / 撤销，并可一键恢复默认配置"
 ui_print " "
-ui_print "  保留 v2.8.0 能力"
-ui_print "  · KGSL 双节点同写同锁、5 秒 GPU 快速护栏、权限备份还原"
-ui_print "  · 漂移日志聚合、节点护栏退避、厂商 governor 预检"
-ui_print "  · 安装向导：音量下开酷安主页，音量上跳转 QQ 群 ${QQ_GROUP}"
+ui_print "  保留"
+ui_print "  · 安装向导：音量下键打开酷安主页，音量上键跳转 QQ 群 ${QQ_GROUP}"
+ui_print "  · Uperf 等外部调度器识别、KGSL 双节点同写同锁、GPU 快速护栏、按原值还原"
 ui_print " "
-ui_print "  自检：模块 63 项 / UI 169 项通过"
+ui_print "  自检：模块 68 项 / UI 194 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 ui_print "  反馈群：QQ ${QQ_GROUP}"
 
-# 安装时读取音量键：音量下 = 酷安主页，音量上 = QQ 群。
+# 读取一次音量键，结果写入 KEY（up / down / 空）。
+# 每道题单独起一次 getevent；读到按键后等它松开再返回，
+# 避免长按产生的连发事件被下一题误读。没有 getevent 时直接返回空。
+wait_key() {
+  KEY=''
+  if [ ! -x "$GETEVENT_BIN" ]; then
+    return 0
+  fi
+  KF="$MODPATH/.keycheck"
+  : > "$KF" 2>/dev/null
+  "$GETEVENT_BIN" -ql > "$KF" 2>/dev/null &
+  GEPID=$!
+  i=0
+  while [ "$i" -lt "$KEY_WAIT" ]; do
+    sleep 1
+    if grep -q 'KEY_VOLUMEDOWN' "$KF" 2>/dev/null; then
+      KEY=down
+      break
+    fi
+    if grep -q 'KEY_VOLUMEUP' "$KF" 2>/dev/null; then
+      KEY=up
+      break
+    fi
+    i=$((i+1))
+  done
+  kill "$GEPID" 2>/dev/null
+  wait "$GEPID" 2>/dev/null
+  rm -f "$KF"
+  if [ -n "$KEY" ]; then
+    sleep 1
+  fi
+  return 0
+}
+
+# ---------- 冲突模块检测（规则在 conflict_scan.sh，与 service / WebUI 共用） ----------
+# 只读 module.prop 与标记文件；删除 = 写 remove 标记，管理器重启后移除。
+# 默认全部保留，只有明确按下音量上键才标记高风险模块。
+if [ -r "$MODPATH/conflict_scan.sh" ]; then
+  CS_OUT=$(PHONESAVER_MODULES_ROOT="$CS_ROOT" PHONESAVER_MODULES_UPDATE_ROOT="$CS_UPD" sh "$MODPATH/conflict_scan.sh" 2>/dev/null)
+  cs_get() {
+    printf '%s\n' "$CS_OUT" | sed -n "s/^$1 //p" | head -n 1
+  }
+  CS_HI=$(cs_get N_HIGH)
+  CS_MD=$(cs_get N_MED)
+  CS_OFF=$(cs_get N_OFF)
+  case "$CS_HI" in ''|*[!0-9]*) CS_HI=0 ;; esac
+  case "$CS_MD" in ''|*[!0-9]*) CS_MD=0 ;; esac
+  case "$CS_OFF" in ''|*[!0-9]*) CS_OFF=0 ;; esac
+  if [ "$CS_HI" -gt 0 ]; then
+    ui_print "  冲突检测：发现 $CS_HI 个高风险模块（与 CPU/GPU 限频互相覆盖）"
+    printf '%s\n' "$CS_OUT" | while IFS= read -r cs_l; do
+      case "$cs_l" in
+        'TEXT 高 '*) ui_print "    · ${cs_l#TEXT 高 }" ;;
+      esac
+    done
+    if [ "$CS_MD" -gt 0 ]; then
+      ui_print "  另有 $CS_MD 个需留意的模块（不改动，仅提示）："
+      printf '%s\n' "$CS_OUT" | while IFS= read -r cs_l; do
+        case "$cs_l" in
+          'TEXT 中 '*) ui_print "    · ${cs_l#TEXT 中 }" ;;
+        esac
+      done
+    fi
+    if [ -x "$GETEVENT_BIN" ]; then
+      ui_print "  ${KEY_WAIT} 秒内可选，不按 = 全部保留："
+      ui_print "  · 音量上键 → 标记删除上述高风险模块（重启后由管理器移除）"
+      ui_print "  · 音量下键 / 不按 → 全部保留"
+      wait_key
+    else
+      KEY=''
+      ui_print "  当前环境不支持按键选择，已全部保留"
+    fi
+    if [ "$KEY" = "up" ]; then
+      CS_IDS=$(cs_get HIGH_IDS)
+      cs_done=0
+      for cs_id in $CS_IDS; do
+        if PHONESAVER_MODULES_ROOT="$CS_ROOT" PHONESAVER_MODULES_UPDATE_ROOT="$CS_UPD" sh "$MODPATH/conflict_scan.sh" --remove "$cs_id" 2>/dev/null | grep -q '^OK '; then
+          cs_done=$((cs_done + 1))
+          ui_print "  · 已标记删除：$cs_id"
+        else
+          ui_print "  · 标记失败：$cs_id"
+        fi
+      done
+      ui_print "  · 共标记 $cs_done 个，重启后生效；需留意的模块未改动"
+    else
+      ui_print "  · 已保留全部模块（可稍后在 WebUI「冲突模块」中处理）"
+    fi
+  elif [ "$CS_MD" -gt 0 ] || [ "$CS_OFF" -gt 0 ]; then
+    ui_print "  冲突检测：无高风险模块"
+    if [ "$CS_MD" -gt 0 ]; then
+      ui_print "  需留意的模块（不改动，仅提示）："
+      printf '%s\n' "$CS_OUT" | while IFS= read -r cs_l; do
+        case "$cs_l" in
+          'TEXT 中 '*) ui_print "    · ${cs_l#TEXT 中 }" ;;
+        esac
+      done
+    fi
+  else
+    ui_print "  冲突检测：未发现同时修改 CPU/GPU 频率的模块"
+  fi
+else
+  ui_print "  冲突检测：扫描脚本缺失，已跳过"
+fi
+ui_print " "
+
+# ---------- 配置来源 ----------
+#   升级且已有配置：音量上键 = 改用默认配置（原配置备份为 config.bak），
+#                   不按 / 音量下键 = 保留原配置并补齐新键
+#   旧版 phone-saver 配置：同样可选，默认迁移
+#   都没有：用 config.example 生成默认配置
+SAME_CONF=${PS_SAME_CONF:-/data/adb/modules/power-balance/config}
+SAME_STATS=${PS_SAME_STATS:-/data/adb/modules/power-balance/stats}
+OLD_CONF=${PS_OLD_CONF:-/data/adb/modules/phone-saver/config}
+
+migrate_keys() {
+  # 升级迁移：给老配置补上新增的键（不覆盖用户已有值）
+  CF="$MODPATH/config"
+  if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
+    echo 'gov_switch=0' >> "$CF"
+  fi
+  if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
+    echo 'drift_repair=1' >> "$CF"
+  fi
+  if ! grep -q '^exclude=' "$CF" 2>/dev/null; then
+    echo 'exclude=' >> "$CF"
+  fi
+  if ! grep -q '^thermal_boost=' "$CF" 2>/dev/null; then
+    echo 'thermal_boost=1' >> "$CF"
+  fi
+  if ! grep -q '^batt_boost=' "$CF" 2>/dev/null; then
+    echo 'batt_boost=1' >> "$CF"
+  fi
+  if ! grep -q '^gpu_save=' "$CF" 2>/dev/null; then
+    echo 'gpu_save=1' >> "$CF"
+  fi
+}
+
+USE_DEFAULT=0
+if [ -f "$SAME_CONF" ] || [ -f "$OLD_CONF" ]; then
+  if [ -x "$GETEVENT_BIN" ]; then
+    ui_print "  检测到已有配置。${KEY_WAIT} 秒内可选，不按 = 保留原配置："
+    ui_print "  · 音量上键 → 改用默认配置（原配置备份为 config.bak）"
+    ui_print "  · 音量下键 / 不按 → 保留原配置并补齐新键"
+    wait_key
+    if [ "$KEY" = "up" ]; then
+      USE_DEFAULT=1
+    fi
+  else
+    ui_print "  检测到已有配置：保留原配置并补齐新键"
+  fi
+fi
+
+if [ "$USE_DEFAULT" = "1" ] && [ -f "$MODPATH/config.example" ]; then
+  if [ -f "$SAME_CONF" ]; then
+    cp -f "$SAME_CONF" "$MODPATH/config.bak"
+  elif [ -f "$OLD_CONF" ]; then
+    cp -f "$OLD_CONF" "$MODPATH/config.bak"
+  fi
+  cp -f "$MODPATH/config.example" "$MODPATH/config"
+  ui_print "  · 配置：已改用默认配置（原配置备份为 config.bak）"
+elif [ -f "$SAME_CONF" ]; then
+  cp -f "$SAME_CONF" "$MODPATH/config"
+  ui_print "  · 配置：保留原配置 + 补齐新键"
+  migrate_keys
+elif [ -f "$OLD_CONF" ]; then
+  cp -f "$OLD_CONF" "$MODPATH/config"
+  ui_print "  · 配置：迁移 phone-saver + 补齐新键"
+  ui_print "  · 注意：请手动卸载旧模块，避免双重调度"
+  migrate_keys
+elif [ -f "$MODPATH/config.example" ]; then
+  cp -f "$MODPATH/config.example" "$MODPATH/config"
+  ui_print "  · 配置：生成默认配置"
+else
+  ui_print "  · 配置：未找到模板，跳过生成"
+fi
+
+# 保留累计统计（只迁移数字字段，重启后清空活动 uptime 基准，避免跨重启误计时）。
+if [ -r "$SAME_STATS" ]; then
+  read stat_seconds stat_entries stat_last < "$SAME_STATS"
+  case "$stat_seconds" in ''|*[!0-9]*) stat_seconds=0 ;; esac
+  case "$stat_entries" in ''|*[!0-9]*) stat_entries=0 ;; esac
+  echo "$stat_seconds $stat_entries 0" > "$MODPATH/stats"
+  ui_print "  · 统计：迁移 ${stat_seconds} 秒 / ${stat_entries} 次（基准清零）"
+else
+  ui_print "  · 统计：无历史记录，从零开始"
+fi
+
+# ---------- 安装时读取音量键：音量下 = 酷安主页，音量上 = QQ 群 ----------
 # 只在系统已启动、am/getevent 都可用时尝试，失败一律不打断安装。
 open_author() {
   # 和 WebUI 同一套顺序：已装酷安先走 coolapk://；不接收再按包名拉起；
@@ -83,30 +270,10 @@ open_qq_group() {
 }
 
 if [ -x "$AM_BIN" ] && [ -x "$GETEVENT_BIN" ]; then
-  ui_print "  ${KEY_WAIT} 秒内可选，不按直接继续："
+  ui_print "  快捷入口 · ${KEY_WAIT} 秒内可选，不按直接继续："
   ui_print "  · 音量下键 → 打开酷安作者主页"
   ui_print "  · 音量上键 → 加入 QQ 群 ${QQ_GROUP}"
-  KF="$MODPATH/.keycheck"
-  : > "$KF" 2>/dev/null
-  "$GETEVENT_BIN" -ql > "$KF" 2>/dev/null &
-  GEPID=$!
-  KEY=""
-  i=0
-  while [ "$i" -lt "$KEY_WAIT" ]; do
-    sleep 1
-    if grep -q 'KEY_VOLUMEDOWN' "$KF" 2>/dev/null; then
-      KEY=down
-      break
-    fi
-    if grep -q 'KEY_VOLUMEUP' "$KF" 2>/dev/null; then
-      KEY=up
-      break
-    fi
-    i=$((i+1))
-  done
-  kill "$GEPID" 2>/dev/null
-  wait "$GEPID" 2>/dev/null
-  rm -f "$KF"
+  wait_key
   case "$KEY" in
     down)
       ui_print "  已按音量下键，正在打开酷安主页…"
@@ -137,78 +304,6 @@ ui_print "  执行操作按钮 = 总开关（开 / 关）"
 ui_print "  配置文件：模块目录/config"
 ui_print " "
 
-# 配置来源优先级：
-#   1. 同 id 升级：保留 /data/adb/modules/power-balance/config
-#   2. 从旧版 phone-saver 迁移（v1 老用户升级免重新配置）
-#   3. 都没有：用 config.example 生成默认配置
-SAME_CONF=${PS_SAME_CONF:-/data/adb/modules/power-balance/config}
-SAME_STATS=${PS_SAME_STATS:-/data/adb/modules/power-balance/stats}
-OLD_CONF=${PS_OLD_CONF:-/data/adb/modules/phone-saver/config}
-
-if [ -f "$SAME_CONF" ]; then
-  cp -f "$SAME_CONF" "$MODPATH/config"
-  ui_print "  · 配置：保留原配置 + 补齐新键"
-  # 升级迁移：给老配置补上新增的键（不覆盖用户已有值）
-  CF="$MODPATH/config"
-  if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
-    echo 'gov_switch=0' >> "$CF"
-  fi
-  if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
-    echo 'drift_repair=1' >> "$CF"
-  fi
-  if ! grep -q '^exclude=' "$CF" 2>/dev/null; then
-    echo 'exclude=' >> "$CF"
-  fi
-  if ! grep -q '^thermal_boost=' "$CF" 2>/dev/null; then
-    echo 'thermal_boost=1' >> "$CF"
-  fi
-  if ! grep -q '^batt_boost=' "$CF" 2>/dev/null; then
-    echo 'batt_boost=1' >> "$CF"
-  fi
-  if ! grep -q '^gpu_save=' "$CF" 2>/dev/null; then
-    echo 'gpu_save=1' >> "$CF"
-  fi
-elif [ -f "$OLD_CONF" ]; then
-  cp -f "$OLD_CONF" "$MODPATH/config"
-  ui_print "  · 配置：迁移 phone-saver + 补齐新键"
-  ui_print "  · 注意：请手动卸载旧模块，避免双重调度"
-  CF="$MODPATH/config"
-  if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
-    echo 'gov_switch=0' >> "$CF"
-  fi
-  if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
-    echo 'drift_repair=1' >> "$CF"
-  fi
-  if ! grep -q '^exclude=' "$CF" 2>/dev/null; then
-    echo 'exclude=' >> "$CF"
-  fi
-  if ! grep -q '^thermal_boost=' "$CF" 2>/dev/null; then
-    echo 'thermal_boost=1' >> "$CF"
-  fi
-  if ! grep -q '^batt_boost=' "$CF" 2>/dev/null; then
-    echo 'batt_boost=1' >> "$CF"
-  fi
-  if ! grep -q '^gpu_save=' "$CF" 2>/dev/null; then
-    echo 'gpu_save=1' >> "$CF"
-  fi
-elif [ -f "$MODPATH/config.example" ]; then
-  cp -f "$MODPATH/config.example" "$MODPATH/config"
-  ui_print "  · 配置：生成默认配置"
-else
-  ui_print "  · 配置：未找到模板，跳过生成"
-fi
-
-# 保留累计统计（只迁移数字字段，重启后清空活动 uptime 基准，避免跨重启误计时）。
-if [ -r "$SAME_STATS" ]; then
-  read stat_seconds stat_entries stat_last < "$SAME_STATS"
-  case "$stat_seconds" in ''|*[!0-9]*) stat_seconds=0 ;; esac
-  case "$stat_entries" in ''|*[!0-9]*) stat_entries=0 ;; esac
-  echo "$stat_seconds $stat_entries 0" > "$MODPATH/stats"
-  ui_print "  · 统计：迁移 ${stat_seconds} 秒 / ${stat_entries} 次（基准清零）"
-else
-  ui_print "  · 统计：无历史记录，从零开始"
-fi
-
 # 权限（Magisk 环境里这些函数存在；离线测试环境没有就跳过）
 if type set_perm_recursive >/dev/null 2>&1; then
   set_perm_recursive "$MODPATH" 0 0 0755 0644
@@ -216,6 +311,7 @@ if type set_perm_recursive >/dev/null 2>&1; then
   set_perm "$MODPATH/action.sh" 0 0 0755
   set_perm "$MODPATH/uninstall.sh" 0 0 0755
   set_perm "$MODPATH/customize.sh" 0 0 0755
+  set_perm "$MODPATH/conflict_scan.sh" 0 0 0755
   ui_print "  · 权限：脚本 0755 / 文件 0644"
 else
   ui_print "  · 权限：跳过（非 Magisk 安装环境）"

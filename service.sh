@@ -168,6 +168,38 @@ trim_log() {
   return 0
 }
 
+# ---------- v2.8.2 冲突模块巡检 ----------
+# 规则在 conflict_scan.sh（与安装向导、WebUI 共用一份）。这里只在模块目录
+# 清单或 disable/remove 标记变化时重新扫描；平时每个轮询周期只多一次 ls，
+# 不反复 fork 整套扫描。结果只写日志，处理入口在安装向导与 WebUI「冲突模块」。
+CONFLICT_SIG=x
+conflict_check() {
+  [ -r "$MODDIR/conflict_scan.sh" ] || return 0
+  cc_root=${PHONESAVER_MODULES_ROOT:-/data/adb/modules}
+  [ -d "$cc_root" ] || return 0
+  cc_upd=${PHONESAVER_MODULES_UPDATE_ROOT:-/data/adb/modules_update}
+  cc_sig=$(ls "$cc_root" "$cc_root"/*/disable "$cc_root"/*/remove "$cc_upd" 2>/dev/null | tr '\n' ' ')
+  [ "$cc_sig" = "$CONFLICT_SIG" ] && return 0
+  CONFLICT_SIG=$cc_sig
+  cc_out=$(sh "$MODDIR/conflict_scan.sh" 2>/dev/null)
+  [ -n "$cc_out" ] || return 0
+  cc_hi=$(printf '%s\n' "$cc_out" | sed -n 's/^N_HIGH //p' | head -n 1)
+  cc_md=$(printf '%s\n' "$cc_out" | sed -n 's/^N_MED //p' | head -n 1)
+  case "$cc_hi" in ''|*[!0-9]*) cc_hi=0 ;; esac
+  case "$cc_md" in ''|*[!0-9]*) cc_md=0 ;; esac
+  if [ "$cc_hi" = "0" ] && [ "$cc_md" = "0" ]; then
+    log "conflict: none detected"
+    return 0
+  fi
+  log "conflict: detected high=$cc_hi medium=$cc_md (manage in installer or WebUI)"
+  printf '%s\n' "$cc_out" | while IFS= read -r cc_l; do
+    case "$cc_l" in
+      'LOGTXT '*) log "conflict: ${cc_l#LOGTXT }" ;;
+    esac
+  done
+  return 0
+}
+
 # ---------- 配置 ----------
 reset_config() {
   CFG_ENABLED=1
@@ -2223,6 +2255,7 @@ fi
 NEXT_SLEEP=$CFG_POLL
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
   decide_and_apply
+  conflict_check
   if [ "$PHONESAVER_ONCE" = "1" ]; then
     break
   fi

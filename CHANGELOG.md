@@ -1,44 +1,50 @@
-# 续航天平 PowerBalance v2.8.1
+# 续航天平 PowerBalance v2.8.2
 
-**对比上一版本：v2.8.0（versionCode 23）→ v2.8.1（versionCode 24）**
+**对比上一版本：v2.8.1（versionCode 24）→ v2.8.2（versionCode 25）**
 
-本次只针对双机日志暴露的三个实际问题做优化修复，并把 QQ 反馈群加入 WebUI。
+本次根据一加 7 Pro 与一加 Ace 3 Pro 两台手机的最近运行日志做升级：两台设备的日志都没有新的异常（7 Pro 正确识别 Uperf 只限 GPU，Ace 3 Pro 的“ROM 更严”静默累计），所以这一版以三项新功能为主：冲突模块检测、默认配置可选、保留音量键快捷入口。
 
-## 1. ROM 更严格限频不再刷屏日志
+## 1. 新增冲突模块检测，可提示删除
 
-- 之前 ColorOS / 温控把 `scaling_max_freq` 压得比模块目标更低时，模块虽然不反向抬高，但仍会每轮写 `drift: ... below-target` 和 `drift: cleared`；Ace 3 Pro 两天 500 行日志里 403 行是 drift。
-- v2.8.1 把“ROM 更严格”从漂移日志中拆出：
-  - 不写进入日志，也不写 cleared 日志；
-  - 只累计到 `health` 的 `STRICT` 轮数和 `STRICT_DETAIL` 节点明细；
-  - WebUI 运行健康显示“ROM 更严 N 项”和“当前频率 / 目标频率”，持续时间超过 1 轮时显示已持续轮数。
-- 真正的“被 ROM 抬高 / 被 min 卡住 / governor 被改 / 节点护栏”仍按原聚合逻辑记录。
+- 新增 `conflict_scan.sh`，扫描 `/data/adb/modules` 与 `/data/adb/modules_update` 下各模块的 `module.prop`，按“高风险 / 需留意”两级判定：
+  - **高风险**：Uperf、Scene、YC 调度、KTC、FDE.AI，以及 id 含 `sched` / `governor` / `cpufreq` 等会直接接管 CPU/GPU 频率的模块；
+  - **需留意**：名称或说明里含调度、调频、降频、锁核、性能、加速、省电、affinity、爱玩机等关键词的模块（如爱玩机工具箱、A-SOUL Games Optimization）；
+  - 永远不判定自身（`power-balance` / `phone-saver`）；“月虹一键隐藏模块”等名称相近但功能无关的模块不会被误判。
+- **刷入时**：检测到高风险模块会逐个列出，8 秒内按音量上键 = 标记删除全部高风险模块（重启后由 Magisk 移除），按音量下键或不按 = 全部保留。“需留意”的模块只提示、不改动。
+- **运行中**：服务每轮巡检一次，模块清单或启用状态没有变化时不重复扫描；结果写入 `service.log`：
+  - 无冲突：`conflict: none detected`；
+  - 有冲突：`conflict: detected high=N medium=M` 加逐条 `conflict: <id> (<名称 版本>) [高|中]`。
+- **误删保护**：只允许操作被判定为冲突的模块；对本模块自身、非冲突模块、非法 id 一律拒绝（`ERR self` / `ERR not conflict` / `ERR bad id`），不会留下任何标记文件。
 
-## 2. 还原回读改为统一校验，修正 KGSL 误报
+## 2. 新增“是否使用默认配置”选项
 
-- 之前 `restore_all` 按 `max_gpuclk → max_freq` 顺序逐个写、写完立刻回读；KGSL 两个节点联动，写第一个时会被另一个当前值暂时夹住，导致正常还原却被记成 `ROM clamped after write` 并累计 `restore: N node(s) clamped by ROM`。
-- v2.8.1 修复：
-  - 还原阶段改为 `governor → max_freq → min_freq → max_gpuclk → hispeed → online`；
-  - 先把全部节点写回，再统一回读最终值；
-  - 只有最终值仍与备份不符才记为 clamped，并保留 `(chmod fallback)` 提示。
+- 刷入时检测到已有配置，会给出第二道选择题（8 秒）：
+  - 音量上键 = 改用默认配置，原配置备份为模块目录下的 `config.bak`；
+  - 音量下键或不按 = 保留原配置，并自动补齐新版本新增的配置键。
+- 通过 adb 等无法按键的方式安装时，一律按“保留原配置”处理。
+- WebUI「核心控制」卡片底部新增「恢复默认配置」按钮：需两次点击确认；用 `config.example` 覆盖 `config`，保留“总开关”当前的开/关状态，原配置同样备份为 `config.bak`。
 
-## 3. 识别 Uperf 等外部 CPU 调度器
+## 3. 保留音量键快捷入口
 
-- 一加 7 Pro 上 Uperf Game Turbo 会把 CPU governor 切到 `powersave` 并动态改 `scaling_min_freq`，模块再写 CPU 上限会被持续拦住，health 永远 `limited`、每 30 分钟写一条 sustained。
-- v2.8.1 新增外部 CPU 调度器检测：
-  - 运行中的 `uperf` 进程，或已启用且无 `disable/remove` 标记的 `/data/adb/modules/uperf` 模块；
-  - 识别到后跳过 CPU 限频，只保留 GPU 限频；
-  - `state` 写入 `EXTCPU uperf`，`health` 写入 `EXTCPU uperf` 且 `STATE external`；
-  - WebUI 徽标显示“外部接管”，接管项显示 `uperf · 跳过 CPU`，详情说明仅保留 GPU；
-  - 外部调度器退出后下一轮自动重套用并恢复 CPU 限频；外部调度器在开机后晚启动时，通过模块目录预检测避免先写 CPU 再还原。
+- 刷入页第三道题保持 v2.8.1 的入口不变：
+  - 音量下键 = 打开酷安作者主页（`coolapk://www.coolapk.com/u/1361950`）；
+  - 音量上键 = 跳转 QQ 反馈群 517697821。
+- 三道题各自独立倒计时，每题读到按键后等待 1 秒松开再进入下一题，避免一次按键被连续读到。
 
-## 4. WebUI 新增 QQ 反馈群
+## 4. WebUI 新增「冲突模块」卡片
 
-- 新增独立「QQ 反馈群」卡片与页脚入口，群号 **517697821**。
-- 点击后优先用 QQ 群名片深链 `mqqapi://card/show_pslcard?...&uin=517697821&card_type=group` 拉起 `com.tencent.mobileqq`；未安装 QQ 时提示手动搜索群号。
-- 刷入页原有快捷入口保持不变：音量下 = 酷安作者主页，音量上 = QQ 群 517697821。
+- 位于「运行健康」之后，显示每个冲突模块的级别（高 / 中）、名称、版本、判定原因、id 与当前状态（生效中 / 已禁用 / 待删除）。
+- 操作按钮：
+  - 生效中：可「禁用」或「删除」（删除需两次点击确认，不依赖 WebView 弹窗）；
+  - 已禁用：可「取消禁用」；
+  - 待删除：可「撤销删除」。
+- 没有冲突模块、或处于只读预览模式时，整张卡片自动隐藏。
+- 模块名称以纯文本渲染，模块名里即使带有 HTML 字符也不会被当作页面代码执行。
+- 状态徽标更新为 v2.8.2。
 
 ## 5. 版本与兼容
 
-- 版本：`v2.8.1` / `versionCode 24`。
-- 保留 v2.8.0 全部能力：KGSL 双节点同写同锁、5 秒 GPU 快速护栏、权限备份还原、漂移聚合、节点护栏退避、厂商 governor 预检、打赏弹窗隐私处理与页头页脚酷安昵称。
-- 回归测试：模块 **63/63**、WebUI **169/169** 通过。
+- 版本：`v2.8.2` / `versionCode 25`；模块包新增 `conflict_scan.sh`，共 20 个文件。
+- 保留 v2.8.1 全部能力：Uperf 等外部 CPU 调度器识别、ROM 更严格限频静默累计、还原统一回读、KGSL 双节点同写同锁、5 秒 GPU 快速护栏、QQ 反馈群入口、页头页脚酷安昵称。
+- 回归测试：模块 **68/68**、WebUI **194/194** 通过。
+- 双机验证：一加 7 Pro 与一加 Ace 3 Pro 均已刷入 v2.8.2 并重启，服务正常启动、原配置保留、冲突检测结果与各自已装模块一致（详见测试报告）。
