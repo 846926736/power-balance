@@ -405,6 +405,40 @@
     .qq-btn{width:100%;}
   }
 
+  /* v2.8.2 冲突模块 */
+  .conflict-card{
+    border-color:rgba(251,113,133,.22);
+    background:
+      radial-gradient(240px 150px at 100% 0%, rgba(251,113,133,.1), transparent 70%),
+      linear-gradient(180deg,var(--panel),rgba(10,14,19,.9));
+  }
+  .conflict-badge{color:#ffb4c2;background:rgba(251,113,133,.09);border-color:rgba(251,113,133,.3);}
+  .conflict-badge.med{color:#f0d49a;background:rgba(231,197,131,.08);border-color:rgba(231,197,131,.26);}
+  .conflict-list{margin-top:10px;display:flex;flex-direction:column;gap:8px;}
+  .conflict-item{
+    display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;
+    background:rgba(5,9,13,.5);border:1px solid var(--line);
+  }
+  .conflict-main{flex:1;min-width:0;}
+  .conflict-title{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+  .conflict-title small{font-size:10.5px;color:var(--muted);font-weight:500;}
+  .conflict-lv{
+    flex:none;font-size:9.5px;font-weight:650;letter-spacing:.04em;padding:2px 7px;border-radius:999px;
+    color:#ffb4c2;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.32);
+  }
+  .conflict-lv.med{color:#f0d49a;background:rgba(231,197,131,.1);border-color:rgba(231,197,131,.32);}
+  .conflict-why{font-size:11px;line-height:1.55;color:var(--muted);margin-top:3px;}
+  .conflict-id{font-size:10px;color:var(--dim);margin-top:2px;font-family:ui-monospace,"Roboto Mono",monospace;}
+  .conflict-actions{display:flex;gap:6px;flex:none;}
+  .conflict-actions .btn.small{padding:7px 11px;font-size:11px;}
+  .btn.danger{color:#ffd0d8;border-color:rgba(251,113,133,.4);background:rgba(251,113,133,.1);}
+  .btn.danger.arm{background:rgba(251,113,133,.26);border-color:rgba(251,113,133,.7);}
+  .conflict-note{font-size:10.5px;color:var(--dim);margin-top:10px;line-height:1.6;}
+  @media (max-width:420px){
+    .conflict-item{align-items:stretch;flex-direction:column;}
+    .conflict-actions{justify-content:flex-end;}
+  }
+
   /* ---------- 打赏弹窗 ---------- */
   .modal{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;padding:18px;}
   .modal.open{display:flex;}
@@ -563,7 +597,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.8.1</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.2</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -631,6 +665,22 @@
       <div class="health-item"><span>重复漂移</span><b id="healthDrift">—</b></div>
     </div>
     <div class="health-detail" id="healthDetail">—</div>
+  </section>
+
+  <!-- 冲突模块 -->
+  <section class="card conflict-card" id="conflictCard" style="display:none">
+    <div class="section-head">
+      <div class="s-icon">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 3.2 19 6v5.1c0 4.3-2.8 7.6-7 9.7-4.2-2.1-7-5.4-7-9.7V6l7-2.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M12 8.2v4.6M12 15.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div style="flex:1;min-width:0;"><h2>冲突模块</h2><p>同时修改 CPU/GPU 频率的模块会互相覆盖</p></div>
+      <span class="health-badge conflict-badge" id="conflictBadge" data-state="conflict">—</span>
+    </div>
+    <div class="conflict-list" id="conflictList"></div>
+    <div class="conflict-note">删除 = 重启后由管理器移除；禁用 = 重启后不再加载，重启前可撤销。需留意的模块只提示，不自动处理。</div>
   </section>
 
   <!-- 频率视图 -->
@@ -748,6 +798,9 @@
       </div>
       <label class="switch"><input type="checkbox" id="screen_off_save"><span class="slider"></span></label>
     </div>
+
+    <button class="btn ghost" id="resetDefault" type="button">恢复默认配置</button>
+    <div class="setting-desc" style="margin-top:6px;">力度、阈值等参数还原为出厂默认；总开关保持不变，原配置备份为 config.bak</div>
   </section>
 
   <!-- 自动化 -->
@@ -1416,6 +1469,7 @@ function buildStatusScript(){
     "echo \"@VER@\"; grep '^version=' " + M + "/module.prop 2>/dev/null",
     'echo "@ALIVE@"; sp=$(sed -n "1p" ' + M + '/state 2>/dev/null); if [ -n "$sp" ] && [ -d "/proc/$sp" ]; then echo 1; else echo 0; fi',
     'echo "@UPT@"; cat /proc/uptime 2>/dev/null',
+    'echo "@MODS@"; sh ' + M + '/conflict_scan.sh 2>/dev/null',
     'echo "@LOG@"; tail -n 60 ' + M + '/service.log 2>/dev/null'
   ].join("; ");
 }
@@ -1619,6 +1673,9 @@ async function doRefresh(){
     el("healthDetail").textContent = bits.join(" ");
   }
 
+  /* v2.8.2 冲突模块：由 conflict_scan.sh 扫描（只读），处理入口在本卡片。 */
+  renderConflicts(bridge ? (("MODS" in S) ? S.MODS : "") : null);
+
   var cap = bt ? String(bt).trim() : "";
   var stat = bs ? String(bs).trim() : "";
   var statCn = {Charging:"充电中", Discharging:"放电中", Full:"已充满", "Not charging":"未充电", Mains:"已连接电源", Unplugged:"未接电源", Unknown:"未知", 1:"未知", 2:"充电中", 3:"放电中", 4:"未充电", 5:"已充满"}[stat] || stat;
@@ -1729,6 +1786,168 @@ async function doRefresh(){
   if(stick) logEl.scrollTop = logEl.scrollHeight;
   else logEl.scrollTop = prevTop;
 }
+
+/* ---- v2.8.2 冲突模块：解析 conflict_scan.sh 输出并渲染卡片 ---- */
+function parseMods(text){
+  var out = [];
+  if(!text) return out;
+  String(text).split("\n").forEach(function(l){
+    if(l.indexOf("CONFLICT\t") !== 0) return;
+    var f = l.split("\t");
+    if(f.length < 7) return;
+    if(!/^[A-Za-z0-9._-]+$/.test(f[2])) return;
+    out.push({level: f[1] === "high" ? "high" : "medium", id: f[2], status: f[3], name: f[4], ver: f[5], why: f[6]});
+  });
+  return out;
+}
+var CONFLICT_ARM = null;
+function conflictActionCmd(act, id){
+  return "sh " + MODDIR + "/conflict_scan.sh --" + act + " " + id + " 2>/dev/null";
+}
+function conflictActLabel(act){
+  return {disable:"已标记禁用 ", remove:"已标记删除 ", enable:"已取消禁用 ", unremove:"已撤销删除 "}[act] || "";
+}
+function renderConflicts(text){
+  var card = el("conflictCard"), list = el("conflictList"), badge = el("conflictBadge");
+  if(!card || !list || !badge) return;
+  var mods = parseMods(text);
+  while(list.firstChild) list.removeChild(list.firstChild);
+  CONFLICT_ARM = null;
+  if(!mods.length){
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "";
+  var hi = 0, med = 0, off = 0;
+  mods.forEach(function(m){
+    if(m.status !== "active") off++;
+    else if(m.level === "high") hi++;
+    else med++;
+  });
+  badge.textContent = hi ? (hi + " 个高风险" + (med ? " · " + med + " 个留意" : ""))
+    : (med ? (med + " 个需留意") : (off + " 个已处理"));
+  badge.className = "health-badge conflict-badge" + (hi ? "" : " med");
+  var stText = {active:"已启用", disabled:"已禁用 · 重启后不加载", removing:"待删除 · 重启后移除"};
+  mods.forEach(function(m){
+    var item = document.createElement("div");
+    item.className = "conflict-item";
+    item.setAttribute("data-id", m.id);
+    var main = document.createElement("div");
+    main.className = "conflict-main";
+    var title = document.createElement("div");
+    title.className = "conflict-title";
+    var lv = document.createElement("span");
+    lv.className = "conflict-lv" + (m.level === "medium" ? " med" : "");
+    lv.textContent = m.level === "high" ? "高" : "中";
+    var nm = document.createElement("span");
+    nm.textContent = m.name;
+    title.appendChild(lv);
+    title.appendChild(nm);
+    if(m.ver){
+      var v = document.createElement("small");
+      v.textContent = m.ver;
+      title.appendChild(v);
+    }
+    var why = document.createElement("div");
+    why.className = "conflict-why";
+    why.textContent = m.why;
+    var idl = document.createElement("div");
+    idl.className = "conflict-id";
+    idl.textContent = m.id + " · " + (stText[m.status] || m.status);
+    main.appendChild(title);
+    main.appendChild(why);
+    main.appendChild(idl);
+    var acts = document.createElement("div");
+    acts.className = "conflict-actions";
+    function addBtn(act, label, cls){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn small" + (cls ? " " + cls : "");
+      b.setAttribute("data-act", act);
+      b.setAttribute("data-id", m.id);
+      b.textContent = label;
+      acts.appendChild(b);
+    }
+    if(m.status === "active"){
+      addBtn("disable", "禁用");
+      addBtn("remove", "删除", "danger");
+    }else if(m.status === "disabled"){
+      addBtn("enable", "取消禁用");
+    }else{
+      addBtn("unremove", "撤销删除");
+    }
+    item.appendChild(main);
+    item.appendChild(acts);
+    list.appendChild(item);
+  });
+}
+if(el("conflictList")) el("conflictList").addEventListener("click", async function(e){
+  var b = e.target;
+  while(b && b !== this && !(b.getAttribute && b.getAttribute("data-act"))) b = b.parentNode;
+  if(!b || !b.getAttribute) return;
+  var act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
+  if(!/^(disable|enable|remove|unremove)$/.test(act) || !/^[A-Za-z0-9._-]+$/.test(id)) return;
+  if(act === "remove"){
+    /* 删除要重启后才真正移除，页面内不依赖 WebView 的 confirm：两次点击确认 */
+    if(!(CONFLICT_ARM && CONFLICT_ARM.id === id && CONFLICT_ARM.act === act)){
+      CONFLICT_ARM = {id: id, act: act, timer: setTimeout(function(){ CONFLICT_ARM = null; b.textContent = "删除"; b.className = b.className.replace(" arm", ""); }, 5000)};
+      b.textContent = "确认删除";
+      b.className += " arm";
+      toast("再点一次确认删除 " + id + "（重启后移除）", true);
+      return;
+    }
+    clearTimeout(CONFLICT_ARM.timer);
+    CONFLICT_ARM = null;
+  }
+  b.disabled = true;
+  var r = await runSh(conflictActionCmd(act, id));
+  b.disabled = false;
+  var out = (r && typeof r.stdout === "string") ? r.stdout.trim() : "";
+  if(r && typeof r.errno === "number" && r.errno === 0 && out.indexOf("OK ") === 0){
+    toast(conflictActLabel(act) + id + (act === "remove" || act === "disable" ? "，重启后生效" : ""));
+    await refresh();
+  }else{
+    toast("操作失败：" + (out || "无命令接口"), true);
+  }
+});
+
+/* ---- v2.8.2 恢复默认配置：参数回到出厂默认，总开关保持不变 ---- */
+var RESET_ARM = null;
+function buildResetCmd(){
+  var f = CONF, e = MODDIR + "/config.example", t = f + ".tmp", k = f + ".bak";
+  return "PB_RESET=1; f=" + f + "; e=" + e + "; t=" + t + "; k=" + k + "; " +
+    "if [ ! -f \"$e\" ]; then echo NOEX; else " +
+    "[ -f \"$f\" ] && cp -f \"$f\" \"$k\"; " +
+    "en=$(sed -n 's/^enabled=//p' \"$f\" 2>/dev/null | head -n1); " +
+    "if cp -f \"$e\" \"$t\"; then " +
+    "if [ \"$en\" = \"0\" ]; then sed -i 's/^enabled=.*/enabled=0/' \"$t\"; fi; " +
+    "if mv -f \"$t\" \"$f\" && grep -q '^level=balanced$' \"$f\"; then echo OK; else rm -f \"$t\"; echo FAIL; fi; " +
+    "else echo FAIL; fi; fi";
+}
+if(el("resetDefault")) el("resetDefault").addEventListener("click", async function(){
+  var b = this;
+  if(!bridge){ toast("只读预览：无命令接口", true); return; }
+  if(!RESET_ARM){
+    var btn = b;
+    RESET_ARM = setTimeout(function(){ RESET_ARM = null; btn.textContent = "恢复默认配置"; }, 5000);
+    b.textContent = "再次点击确认恢复默认";
+    toast("将还原为出厂默认参数，总开关保持不变");
+    return;
+  }
+  clearTimeout(RESET_ARM);
+  RESET_ARM = null;
+  b.textContent = "恢复默认配置";
+  b.disabled = true;
+  var r = await runSh(buildResetCmd());
+  b.disabled = false;
+  var out = (r && typeof r.stdout === "string") ? r.stdout.trim().split("\n").pop() : "";
+  if(r && typeof r.errno === "number" && r.errno === 0 && out === "OK"){
+    toast("已恢复默认配置（总开关不变），原配置备份为 config.bak");
+    await refresh();
+  }else{
+    toast("恢复失败：" + (out || "无命令接口"), true);
+  }
+});
 
 /* ---- 运行日志导出：写到系统 Download，便于直接用文件管理器取走 ---- */
 function logPad2(n){ return (n < 10 ? "0" : "") + n; }
