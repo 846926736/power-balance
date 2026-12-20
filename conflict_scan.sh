@@ -19,6 +19,8 @@
 # 状态：active 生效中；disabled 已标记禁用；removing 已标记删除。
 # 退出码：扫描恒为 0；操作成功 0，参数或目标无效 1，目标不是冲突模块 3。
 # 本脚本只读取 module.prop 与标记文件，不修改任何频率节点。
+# v2.8.3：爱玩机工具箱（WorkSettingPro）只在 App 内真的开了调度时才提示，
+#         判定见 wsp_sched_check；应用数据目录可用 PHONESAVER_WSP_DATA 改到沙箱。
 
 MODDIR=${PHONESAVER_MODDIR:-${0%/*}}
 ROOT=${PHONESAVER_MODULES_ROOT:-/data/adb/modules}
@@ -59,6 +61,49 @@ prop_get() {
 clean_field() {
   # 名称/说明里的制表符与换行改成空格，保证输出每行一条
   printf '%s' "$1" | tr '\t\n\r' '   '
+}
+
+# ---------- v2.8.3 爱玩机工具箱（WorkSettingPro）调度开关识别 ----------
+# 爱玩机工具箱的“性能与调度（YC 调度设置）”是 App 内的可选功能：
+# 只有用户导入调度脚本并执行/开启开机自启后，才会真的改 CPU 频率；
+# 只用安装器接管、冻结等扩展功能时对频率没有影响，不应提示冲突。
+# 开启调度后 App 会留下这些痕迹（root 可读）：
+#   · shared_prefs/com.byyoung.setting_preferences.xml 的 lastUseYcMode
+#       上次执行/选定的模式（0 省电 1 均衡 2 性能 3 费电），没开过调度时不存在该键
+#   · files/YcPattern/powercfg.sh       当前调度脚本（App「性能与调度」页的当前脚本路径）
+#   · <模块>/service.d/preferredPowercfg.sh   开机自启管理生成的自动套用脚本
+# 三处都没有 = App 内没开过调度，不提示冲突。
+WSP_DATA=${PHONESAVER_WSP_DATA:-/data/data/com.byyoung.setting}
+wsp_mode_name() {
+  case "$1" in
+    0) printf '省电模式' ;;
+    1) printf '均衡模式' ;;
+    2) printf '性能模式' ;;
+    3) printf '费电模式' ;;
+    *) printf '模式 %s' "$1" ;;
+  esac
+}
+# 已开启调度：打印原因并返回 0；未开启返回 1
+wsp_sched_reason() {
+  ws_dir=$1
+  ws_mode=''
+  ws_pref="$WSP_DATA/shared_prefs/com.byyoung.setting_preferences.xml"
+  if [ -r "$ws_pref" ]; then
+    ws_mode=$(sed -n 's/.*name="lastUseYcMode"[^>]*value="\([0-9][0-9]*\)".*/\1/p' "$ws_pref" 2>/dev/null | head -n 1)
+  fi
+  if [ -n "$ws_mode" ]; then
+    printf '爱玩机工具箱已开启调度（上次执行：%s）' "$(wsp_mode_name "$ws_mode")"
+    return 0
+  fi
+  if [ -s "$WSP_DATA/files/YcPattern/powercfg.sh" ]; then
+    printf '爱玩机工具箱已开启调度（已导入调度脚本）'
+    return 0
+  fi
+  if [ -s "$ws_dir/service.d/preferredPowercfg.sh" ]; then
+    printf '爱玩机工具箱已开启调度（开机自动套用调度配置）'
+    return 0
+  fi
+  return 1
 }
 
 # 读取一个模块目录并分级，结果写入 CL_* 变量。
@@ -131,6 +176,15 @@ scan_one() {
   esac
 
   # ---- 需留意：名称或说明涉及频率、调度、核心控制 ----
+  # 爱玩机工具箱优先单独判断：只在 App 内开了调度才提示，没开调度时
+  # 名称/说明里的“性能/调度”等字样也不参与后面的通用规则。
+  case "$so_lid $so_lname" in
+    *爱玩机*|*worksettingpro*)
+      CL_WHY=$(wsp_sched_reason "$so_dir") || return 0
+      CL_LEVEL=medium
+      return 0
+      ;;
+  esac
   case "$so_lid $so_lname" in
     *调度*|*调频*|*降频*|*锁核*|*关核*|*性能*|*加速*|*省电*|*scheduler*|*tuner*|*tuning*|*perf*|*boost*)
       CL_LEVEL=medium
@@ -140,11 +194,6 @@ scan_one() {
     *affinity*|*亲和*|*线程*)
       CL_LEVEL=medium
       CL_WHY='调整线程亲和性或优先级，与降频叠加'
-      return 0
-      ;;
-    *爱玩机*)
-      CL_LEVEL=medium
-      CL_WHY='工具箱内含性能调度功能，按实际开启情况判断'
       return 0
       ;;
   esac

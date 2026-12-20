@@ -168,17 +168,24 @@ trim_log() {
   return 0
 }
 
-# ---------- v2.8.2 冲突模块巡检 ----------
+# ---------- v2.8.2 冲突模块巡检（v2.8.3：签名含爱玩机调度状态） ----------
 # 规则在 conflict_scan.sh（与安装向导、WebUI 共用一份）。这里只在模块目录
-# 清单或 disable/remove 标记变化时重新扫描；平时每个轮询周期只多一次 ls，
-# 不反复 fork 整套扫描。结果只写日志，处理入口在安装向导与 WebUI「冲突模块」。
+# 清单、disable/remove 标记或爱玩机调度状态变化时重新扫描；平时每个轮询
+# 周期只多一次 ls，不反复 fork 整套扫描。结果只写日志，处理入口在安装向导
+# 与 WebUI「冲突模块」。
 CONFLICT_SIG=x
 conflict_check() {
   [ -r "$MODDIR/conflict_scan.sh" ] || return 0
   cc_root=${PHONESAVER_MODULES_ROOT:-/data/adb/modules}
   [ -d "$cc_root" ] || return 0
   cc_upd=${PHONESAVER_MODULES_UPDATE_ROOT:-/data/adb/modules_update}
+  cc_wsp=${PHONESAVER_WSP_DATA:-/data/data/com.byyoung.setting}
   cc_sig=$(ls "$cc_root" "$cc_root"/*/disable "$cc_root"/*/remove "$cc_upd" 2>/dev/null | tr '\n' ' ')
+  # 爱玩机会在 App 内开关调度：把它的状态文件（含修改时间）并入签名，开关后下一轮自动重扫
+  cc_app=$(ls -l "$cc_wsp/shared_prefs/com.byyoung.setting_preferences.xml" \
+    "$cc_wsp/files/YcPattern/powercfg.sh" \
+    "$cc_root/WorkSettingPro/service.d/preferredPowercfg.sh" 2>/dev/null | tr '\n' ' ')
+  cc_sig="$cc_sig|$cc_app"
   [ "$cc_sig" = "$CONFLICT_SIG" ] && return 0
   CONFLICT_SIG=$cc_sig
   cc_out=$(sh "$MODDIR/conflict_scan.sh" 2>/dev/null)

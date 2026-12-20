@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.2"
-[ -n "$APP_CODE" ] || APP_CODE="25"
+[ -n "$APP_VER" ] || APP_VER="v2.8.3"
+[ -n "$APP_CODE" ] || APP_CODE="26"
 
 # 安装时音量键快捷入口：音量下 → 酷安作者主页，音量上 → QQ 群。
 # 不支持的环境只打印地址/群号，不阻塞安装。
@@ -43,18 +43,18 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次更新 · 对比 v2.8.1"
+ui_print "  本次更新 · 对比 v2.8.2"
 ui_print " "
-ui_print "  新增"
-ui_print "  · 冲突模块检测：列出同时修改 CPU/GPU 频率的模块，音量上键可一键标记删除"
-ui_print "  · 默认配置可选：升级时音量上键改用默认配置，原配置备份为 config.bak"
-ui_print "  · WebUI 新增「冲突模块」卡片：禁用 / 删除 / 撤销，并可一键恢复默认配置"
+ui_print "  修复"
+ui_print "  · 爱玩机工具箱（WorkSettingPro）改为识别 App 内是否真的开启调度："
+ui_print "    未开启时不提示冲突；开启后提示并注明上次执行的调度模式"
 ui_print " "
 ui_print "  保留"
+ui_print "  · 冲突模块检测：音量上键一键标记删除高风险模块；默认配置可选"
 ui_print "  · 安装向导：音量下键打开酷安主页，音量上键跳转 QQ 群 ${QQ_GROUP}"
 ui_print "  · Uperf 等外部调度器识别、KGSL 双节点同写同锁、GPU 快速护栏、按原值还原"
 ui_print " "
-ui_print "  自检：模块 68 项 / UI 194 项通过"
+ui_print "  自检：模块 69 项 / UI 194 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 ui_print "  反馈群：QQ ${QQ_GROUP}"

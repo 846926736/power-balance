@@ -1,6 +1,6 @@
 id=power-balance
 name=续航天平 PowerBalance
-version=v2.8.2
-versionCode=25
+version=v2.8.3
+versionCode=26
 author=酷安：一颗初心
-description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原。GPU 自动识别 kgsl/Mali/g3d/gpufreq 等主流平台，机型无关。v2.8.2 新增冲突模块检测（安装向导可一键标记删除，WebUI 可禁用/删除/撤销）与可选默认配置，识别 Uperf 等外部 CPU 调度器，WebUI 含 QQ 反馈群 517697821。作者：酷安@一颗初心
+description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原。GPU 自动识别 kgsl/Mali/g3d/gpufreq 等主流平台，机型无关。v2.8.3 修复爱玩机工具箱冲突误报：只在 App 内开启调度后才提示，并注明上次执行的调度模式；保留冲突模块检测、可选默认配置、音量键快捷入口与 QQ 反馈群 517697821。作者：酷安@一颗初心
