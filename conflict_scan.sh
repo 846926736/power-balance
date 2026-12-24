@@ -19,7 +19,7 @@
 # 状态：active 生效中；disabled 已标记禁用；removing 已标记删除。
 # 退出码：扫描恒为 0；操作成功 0，参数或目标无效 1，目标不是冲突模块 3。
 # 本脚本只读取 module.prop 与标记文件，不修改任何频率节点。
-# v2.8.3：爱玩机工具箱（WorkSettingPro）只在 App 内真的开了调度时才提示，
+# v2.8.4：爱玩机工具箱（WorkSettingPro）只在真正会改频率时才提示，
 #         判定见 wsp_sched_check；应用数据目录可用 PHONESAVER_WSP_DATA 改到沙箱。
 
 MODDIR=${PHONESAVER_MODDIR:-${0%/*}}
@@ -63,7 +63,7 @@ clean_field() {
   printf '%s' "$1" | tr '\t\n\r' '   '
 }
 
-# ---------- v2.8.3 爱玩机工具箱（WorkSettingPro）调度开关识别 ----------
+# ---------- v2.8.4 爱玩机工具箱（WorkSettingPro）调度开关识别 ----------
 # 爱玩机工具箱的“性能与调度（YC 调度设置）”是 App 内的可选功能：
 # 只有用户导入调度脚本并执行/开启开机自启后，才会真的改 CPU 频率；
 # 只用安装器接管、冻结等扩展功能时对频率没有影响，不应提示冲突。
@@ -84,6 +84,11 @@ wsp_mode_name() {
   esac
 }
 # 已开启调度：打印原因并返回 0；未开启返回 1
+# v2.8.4：lastUseYcMode 只代表“曾经点过某个模式”，App 关掉调度后该键仍会
+# 保留，单凭它会误报（一加 7 Pro 实测）。现在只看真正会持续改频率的痕迹：
+#   1) <模块>/service.d/preferredPowercfg.sh 非空 = 开机自动套用；
+#   2) files/YcPattern/powercfg.sh 非空      = 已导入当前调度脚本。
+# 只有 lastUseYcMode 时视为“历史记录”，不再计入冲突。
 wsp_sched_reason() {
   ws_dir=$1
   ws_mode=''
@@ -91,16 +96,14 @@ wsp_sched_reason() {
   if [ -r "$ws_pref" ]; then
     ws_mode=$(sed -n 's/.*name="lastUseYcMode"[^>]*value="\([0-9][0-9]*\)".*/\1/p' "$ws_pref" 2>/dev/null | head -n 1)
   fi
-  if [ -n "$ws_mode" ]; then
-    printf '爱玩机工具箱已开启调度（上次执行：%s）' "$(wsp_mode_name "$ws_mode")"
+  ws_m=''
+  [ -n "$ws_mode" ] && ws_m="，上次：$(wsp_mode_name "$ws_mode")"
+  if [ -s "$ws_dir/service.d/preferredPowercfg.sh" ]; then
+    printf '爱玩机工具箱已开启调度（开机自动套用调度配置%s）' "$ws_m"
     return 0
   fi
   if [ -s "$WSP_DATA/files/YcPattern/powercfg.sh" ]; then
-    printf '爱玩机工具箱已开启调度（已导入调度脚本）'
-    return 0
-  fi
-  if [ -s "$ws_dir/service.d/preferredPowercfg.sh" ]; then
-    printf '爱玩机工具箱已开启调度（开机自动套用调度配置）'
+    printf '爱玩机工具箱已开启调度（已导入调度脚本%s）' "$ws_m"
     return 0
   fi
   return 1

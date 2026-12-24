@@ -174,6 +174,7 @@ trim_log() {
 # 周期只多一次 ls，不反复 fork 整套扫描。结果只写日志，处理入口在安装向导
 # 与 WebUI「冲突模块」。
 CONFLICT_SIG=x
+CONFLICT_LAST=''
 conflict_check() {
   [ -r "$MODDIR/conflict_scan.sh" ] || return 0
   cc_root=${PHONESAVER_MODULES_ROOT:-/data/adb/modules}
@@ -194,6 +195,15 @@ conflict_check() {
   cc_md=$(printf '%s\n' "$cc_out" | sed -n 's/^N_MED //p' | head -n 1)
   case "$cc_hi" in ''|*[!0-9]*) cc_hi=0 ;; esac
   case "$cc_md" in ''|*[!0-9]*) cc_md=0 ;; esac
+  # v2.8.4：冲突结果只在变化时写日志。此前每次重扫（模块列表/App 状态
+  # 变化都会触发）都重复打印同样内容，一加 7 Pro 一天几十条、Ace 3 Pro
+  # 反复写 "none detected"，把 service.log 刷满了。
+  cc_detail=$(printf '%s\n' "$cc_out" | sed -n 's/^LOGTXT //p' | tr '\n' '|')
+  cc_sum="$cc_hi:$cc_md:$cc_detail"
+  if [ "$cc_sum" = "$CONFLICT_LAST" ]; then
+    return 0
+  fi
+  CONFLICT_LAST=$cc_sum
   if [ "$cc_hi" = "0" ] && [ "$cc_md" = "0" ]; then
     log "conflict: none detected"
     return 0
@@ -210,12 +220,12 @@ conflict_check() {
 # ---------- 配置 ----------
 reset_config() {
   CFG_ENABLED=1
-  CFG_MODE=battery
+  CFG_MODE=always
   CFG_LEVEL=balanced
-  CFG_THRESHOLD=30
+  CFG_THRESHOLD=80
   CFG_CORE_OFF=0
-  CFG_SCREEN_OFF_SAVE=0
-  CFG_GOV_SWITCH=0
+  CFG_SCREEN_OFF_SAVE=1
+  CFG_GOV_SWITCH=1
   CFG_DRIFT_REPAIR=1
   CFG_THERMAL=1
   CFG_BATT_BOOST=1
@@ -224,8 +234,12 @@ reset_config() {
   CFG_EXCLUDE=""
   UNKNOWN_KEYS=''
   CFG_WARNINGS=''
-  CFG_POLL=60
+  CFG_POLL=55
   CFG_LOG_LINES=500
+  CFG_SCHED=0
+  CFG_SCHED_START="23:00"
+  CFG_SCHED_END="07:00"
+  CFG_SCHED_LEVEL=extreme
 }
 
 config_warn() {
@@ -332,6 +346,28 @@ load_config() {
           fi
         done
         ;;
+      sched_enable)
+        case "$val" in 0|1) CFG_SCHED=$val ;; esac ;;
+      sched_start|sched_end)
+        # HH:MM（00:00-23:59），非法值保留默认并记录诊断
+        case "$val" in
+          [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
+          *) config_warn "$key='$val' (want HH:MM)" ;;
+        esac
+        if [ "$key" = "sched_start" ]; then
+          case "$val" in
+            [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) CFG_SCHED_START=$val ;;
+          esac
+        else
+          case "$val" in
+            [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) CFG_SCHED_END=$val ;;
+          esac
+        fi ;;
+      sched_level)
+        case "$val" in
+          light|balanced|extreme) CFG_SCHED_LEVEL=$val ;;
+          *) config_warn "sched_level='$val' (want light/balanced/extreme), using $CFG_SCHED_LEVEL" ;;
+        esac ;;
       poll)
         case "$val" in
           ''|*[!0-9]*) config_warn "poll='$val' (want 5-3600), using $CFG_POLL" ;;
@@ -612,8 +648,8 @@ guard_should_repair() {
   gs_c=$1
   gs_t=$2
   gs_factor=$(guard_factor "$gs_c")
-  gs_poll=${CFG_POLL:-60}
-  case "$gs_poll" in ''|*[!0-9]*) gs_poll=60 ;; esac
+  gs_poll=${CFG_POLL:-55}
+  case "$gs_poll" in ''|*[!0-9]*) gs_poll=55 ;; esac
   [ "$gs_poll" -ge 30 ] 2>/dev/null || gs_poll=30
   if [ "$gs_factor" -gt 1 ] && [ "$gs_t" -gt 0 ] \
     && [ $(( $(date +%s) - gs_t )) -lt $((gs_factor * gs_poll)) ]; then
@@ -730,6 +766,7 @@ restore_all() {
   if [ ! -d "$BK" ]; then
     rm -f "$STATE" 2>/dev/null
     rm -f "$HEALTH" 2>/dev/null
+    HEALTH_SIG=""
     return 0
   fi
   RA_FAIL=0
@@ -788,6 +825,9 @@ restore_all() {
   rmdir "$BK" 2>/dev/null
   rm -f "$STATE" 2>/dev/null
   rm -f "$HEALTH" 2>/dev/null
+  # v2.8.4：health 已删除，签名必须一起清零，否则紧接着的重新套用会因为
+  # “签名没变”跳过写 health，WebUI 运行健康会空白到下一次漂移。
+  HEALTH_SIG=""
   return 0
 }
 
@@ -1570,8 +1610,8 @@ apply_level() {
       APPLY_LIMITS="$APPLY_LIMITS $pol:$eff/$desired"
     fi
 
-    # 调度器：仅 gov_switch=1 时才切换。默认不动调度器——降频已经够省，
-    # 切调度器会改变 CPU 升频节奏，重负载场景（游戏/相机）反而容易卡顿。
+    # 调度器：仅 gov_switch=1 时才切换（v2.8.4 起默认开）。切换会改变 CPU
+    # 升频节奏，重负载场景（游戏/相机）若觉得卡顿可把 gov_switch 改回 0。
     ag=$(node_get "$pd/scaling_available_governors")
     gov=""
     if [ "$CFG_GOV_SWITCH" = "1" ] && [ "$GOV_FALLBACK" != "1" ]; then
@@ -1832,6 +1872,46 @@ EOF
 }
 
 # ---------- 决策 ----------
+# ---------- 定时档位（v2.8.4 夜间模式） ----------
+# 把 HH:MM 转成当天分钟数；非法返回 1。
+sched_hm_min() {
+  sh_v=$1
+  case "$sh_v" in
+    [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
+    *) return 1 ;;
+  esac
+  sh_h=${sh_v%%:*}
+  sh_m=${sh_v#*:}
+  sh_h=${sh_h#0}; [ -n "$sh_h" ] || sh_h=0
+  sh_m=${sh_m#0}; [ -n "$sh_m" ] || sh_m=0
+  echo $(( sh_h * 60 + sh_m ))
+  return 0
+}
+
+# 当前分钟数：测试可用 PHONESAVER_NOW_MIN 固定；否则取系统本地时间。
+sched_now_min() {
+  case "${PHONESAVER_NOW_MIN:-}" in
+    ''|*[!0-9]*) ;;
+    *) echo "$PHONESAVER_NOW_MIN"; return 0 ;;
+  esac
+  sched_hm_min "$(date +%H:%M)"
+}
+
+# 是否处于定时窗口内。支持跨午夜（如 23:00-07:00）；
+# 起点=终点或任一非法视为未配置，不启用。
+sched_window_active() {
+  [ "$CFG_SCHED" = "1" ] || return 1
+  sw_start=$(sched_hm_min "$CFG_SCHED_START") || return 1
+  sw_end=$(sched_hm_min "$CFG_SCHED_END") || return 1
+  [ "$sw_start" != "$sw_end" ] || return 1
+  sw_now=$(sched_now_min) || return 1
+  if [ "$sw_start" -lt "$sw_end" ]; then
+    [ "$sw_now" -ge "$sw_start" ] && [ "$sw_now" -lt "$sw_end" ]
+  else
+    [ "$sw_now" -ge "$sw_start" ] || [ "$sw_now" -lt "$sw_end" ]
+  fi
+}
+
 decide_and_apply() {
   load_config
   FAST_GPU_ACTIVE=0
@@ -1907,6 +1987,16 @@ decide_and_apply() {
       ;;
   esac
 
+  # 定时档位（夜间模式）：设定时间段内强制省电并改用指定档位。
+  # 跨午夜自动处理（如 23:00-07:00），窗口结束回到原模式/原档位。
+  SCHED_ON=0
+  if [ "$CFG_SCHED" = "1" ] && sched_window_active; then
+    should=1
+    eff_level=$CFG_SCHED_LEVEL
+    SCHED_ON=1
+    log_reason "schedule $CFG_SCHED_START-$CFG_SCHED_END -> $eff_level"
+  fi
+
   # 息屏省电（可选开关）：亮屏规则之外，息屏时也应用省电（无视电量与充电）
   if [ "$should" = "0" ] && [ "$CFG_SCREEN_OFF_SAVE" = "1" ]; then
     read_screen
@@ -1944,6 +2034,7 @@ decide_and_apply() {
   APPLY_FLAGS='flags'
   [ "$THERMAL_ON" = "1" ] && APPLY_FLAGS="$APPLY_FLAGS thermal"
   [ "$BOOST_ON" = "1" ] && APPLY_FLAGS="$APPLY_FLAGS batt"
+  [ "$SCHED_ON" = "1" ] && APPLY_FLAGS="$APPLY_FLAGS sched"
   [ "$APPLY_FLAGS" = "flags" ] && APPLY_FLAGS=''
 
   # 前台排除名单：排除名单里的 App 在前台时绝不应用省电；
@@ -2009,6 +2100,8 @@ decide_and_apply() {
         GOV_FALLBACK=0
         GOV_HEALTH=""
         log "external cpu controller changed (was=${st_ext:-none} now=${EXT_CPU:-none}); re-applying from originals"
+      elif [ "$(saver_level)" != "$eff_level" ]; then
+        log "level changed $(saver_level) -> $eff_level; re-applying from originals"
       else
         log "config changed; re-applying from originals"
       fi
@@ -2248,7 +2341,9 @@ sleep_chunked() {
 
 # ---------- 主循环 ----------
 load_config
-log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH drift_repair=$CFG_DRIFT_REPAIR gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}]"
+SCHED_DESC=off
+[ "$CFG_SCHED" = "1" ] && SCHED_DESC="$CFG_SCHED_START-$CFG_SCHED_END:$CFG_SCHED_LEVEL"
+log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH drift_repair=$CFG_DRIFT_REPAIR gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}] sched=[$SCHED_DESC]"
 log_config_diag
 # 回归/自检钩子：只跑一次 GPU 快速护栏后退出，不进入主循环。
 if [ "${PHONESAVER_FAST_TICK_ONCE:-0}" = "1" ]; then

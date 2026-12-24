@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.3"
-[ -n "$APP_CODE" ] || APP_CODE="26"
+[ -n "$APP_VER" ] || APP_VER="v2.8.4"
+[ -n "$APP_CODE" ] || APP_CODE="27"
 
 # 安装时音量键快捷入口：音量下 → 酷安作者主页，音量上 → QQ 群。
 # 不支持的环境只打印地址/群号，不阻塞安装。
@@ -43,18 +43,29 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次更新 · 对比 v2.8.2"
+ui_print "  本次更新 · 对比 v2.8.3"
 ui_print " "
-ui_print "  修复"
-ui_print "  · 爱玩机工具箱（WorkSettingPro）改为识别 App 内是否真的开启调度："
-ui_print "    未开启时不提示冲突；开启后提示并注明上次执行的调度模式"
+ui_print "  新增 · 定时档位（夜间模式）"
+ui_print "  · 设定时间段内自动切到指定档位（默认激进），支持跨午夜"
+ui_print "  · 例 23:00 → 07:00，睡眠挂机自动压频；结束后回到原模式"
+ui_print "  · WebUI 新增「定时档位」卡片，可改时间与档位"
+ui_print " "
+ui_print "  默认配置"
+ui_print "  · 改用一加 7 Pro 当前在用设置："
+ui_print "    mode=always / threshold=80 / screen_off_save=1 / gov_switch=1 / poll=55"
+ui_print "  · 全新安装与音量上键“改用默认配置”均按此生成；已有配置默认保留"
+ui_print " "
+ui_print "  优化"
+ui_print "  · 冲突日志只在结果变化时记录，不再每次重扫刷屏"
+ui_print "  · 爱玩机工具箱只在“开机自动套用 / 已导入调度脚本”时提示，"
+ui_print "    仅点过模式不再误报"
 ui_print " "
 ui_print "  保留"
 ui_print "  · 冲突模块检测：音量上键一键标记删除高风险模块；默认配置可选"
 ui_print "  · 安装向导：音量下键打开酷安主页，音量上键跳转 QQ 群 ${QQ_GROUP}"
 ui_print "  · Uperf 等外部调度器识别、KGSL 双节点同写同锁、GPU 快速护栏、按原值还原"
 ui_print " "
-ui_print "  自检：模块 69 项 / UI 194 项通过"
+ui_print "  自检：模块 76 项 / UI 206 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 ui_print "  反馈群：QQ ${QQ_GROUP}"
@@ -177,7 +188,7 @@ migrate_keys() {
   # 升级迁移：给老配置补上新增的键（不覆盖用户已有值）
   CF="$MODPATH/config"
   if ! grep -q '^gov_switch=' "$CF" 2>/dev/null; then
-    echo 'gov_switch=0' >> "$CF"
+    echo 'gov_switch=1' >> "$CF"
   fi
   if ! grep -q '^drift_repair=' "$CF" 2>/dev/null; then
     echo 'drift_repair=1' >> "$CF"
@@ -193,6 +204,16 @@ migrate_keys() {
   fi
   if ! grep -q '^gpu_save=' "$CF" 2>/dev/null; then
     echo 'gpu_save=1' >> "$CF"
+  fi
+  if ! grep -q '^sched_enable=' "$CF" 2>/dev/null; then
+    {
+      echo ''
+      echo '# 定时档位（夜间模式）：时间段内强制省电并改用指定档位，支持跨午夜。'
+      echo 'sched_enable=0'
+      echo 'sched_start=23:00'
+      echo 'sched_end=07:00'
+      echo 'sched_level=extreme'
+    } >> "$CF"
   fi
 }
 
