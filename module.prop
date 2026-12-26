@@ -1,6 +1,6 @@
 id=power-balance
 name=续航天平 PowerBalance
-version=v2.8.4
-versionCode=27
+version=v2.8.5
+versionCode=28
 author=酷安：一颗初心
-description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原。GPU 自动识别 kgsl/Mali/g3d/gpufreq 等主流平台，机型无关。v2.8.4 新增定时档位（夜间模式）：设定时间段内自动切激进档，支持跨午夜；冲突检测改为只看真正会改频率的痕迹，日志只在变化时记录；默认配置改用一加 7 Pro 当前设置（mode=always、threshold=80、screen_off_save=1、gov_switch=1、poll=55），保留音量键快捷入口与 QQ 反馈群 517697821。作者：酷安@一颗初心
+description=电量低或息屏时自动给 CPU/GPU 降频省电，条件结束按原值逐项还原，GPU 自动识别。v2.8.5 定时档位升级为多时段（夜间/午间/自定义，支持跨午夜）并默认“时段内仅息屏时生效”，亮屏立即恢复原模式、再息屏自动切入；修复决策日志乒乓刷屏、ROM 下限误报漂移循环、切档备份原值退化与部分机型屏幕状态误判，优化屏幕亮起快速恢复。作者：酷安@一颗初心

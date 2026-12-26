@@ -7,7 +7,7 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.4"
+[ -n "$APP_VER" ] || APP_VER="v2.8.5"
 [ -n "$APP_CODE" ] || APP_CODE="27"
 
 # 安装时音量键快捷入口：音量下 → 酷安作者主页，音量上 → QQ 群。
@@ -43,29 +43,33 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次更新 · 对比 v2.8.3"
+ui_print "  本次更新 · 对比 v2.8.4"
 ui_print " "
-ui_print "  新增 · 定时档位（夜间模式）"
-ui_print "  · 设定时间段内自动切到指定档位（默认激进），支持跨午夜"
-ui_print "  · 例 23:00 → 07:00，睡眠挂机自动压频；结束后回到原模式"
-ui_print "  · WebUI 新增「定时档位」卡片，可改时间与档位"
-ui_print " "
-ui_print "  默认配置"
-ui_print "  · 改用一加 7 Pro 当前在用设置："
-ui_print "    mode=always / threshold=80 / screen_off_save=1 / gov_switch=1 / poll=55"
-ui_print "  · 全新安装与音量上键“改用默认配置”均按此生成；已有配置默认保留"
+ui_print "  新增 · 多时段定时 + 仅息屏生效"
+ui_print "  · 支持 3 个独立时段（夜间 / 午间 / 自定义），均可单独设起止与档位"
+ui_print "  · 新增「仅息屏时生效」（默认开）：时段内息屏才切入，一亮屏立即"
+ui_print "    恢复原模式/档位，再息屏且仍在时段内自动再切入"
+ui_print "  · 已配好的时段 1 原样保留并自动获得息屏门控（可在 WebUI 关闭）"
+ui_print "  · WebUI 定时卡片支持三个时段与实时定时状态显示"
 ui_print " "
 ui_print "  优化"
-ui_print "  · 冲突日志只在结果变化时记录，不再每次重扫刷屏"
-ui_print "  · 爱玩机工具箱只在“开机自动套用 / 已导入调度脚本”时提示，"
-ui_print "    仅点过模式不再误报"
+ui_print "  · 分段休眠内每约 10 秒复检屏幕（深睡不唤醒 CPU），亮屏更快恢复"
+ui_print "  · 决策日志每轮合并为一条，不再被 mode=always 与 schedule 交替刷屏"
+ui_print "  · 保留最初硬件原值备份，切档不再把 ROM 夹后频率当成原值"
+ui_print " "
+ui_print "  修复"
+ui_print "  · 修复上限已等于 ROM 下限时误报 cpu:limit 持续漂移循环"
+ui_print "  · 修复一加 7 Pro / Ace 3 Pro 上屏幕状态恒反的问题（改用系统唤醒状态）"
+ui_print " "
+ui_print "  默认配置"
+ui_print "  · 基础参数继续沿用一加 7 Pro 在用设置；定时各时段默认关闭，按需开启"
 ui_print " "
 ui_print "  保留"
 ui_print "  · 冲突模块检测：音量上键一键标记删除高风险模块；默认配置可选"
 ui_print "  · 安装向导：音量下键打开酷安主页，音量上键跳转 QQ 群 ${QQ_GROUP}"
 ui_print "  · Uperf 等外部调度器识别、KGSL 双节点同写同锁、GPU 快速护栏、按原值还原"
 ui_print " "
-ui_print "  自检：模块 76 项 / UI 206 项通过"
+ui_print "  自检：模块 88 项 / UI 230 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 ui_print "  反馈群：QQ ${QQ_GROUP}"
@@ -208,11 +212,34 @@ migrate_keys() {
   if ! grep -q '^sched_enable=' "$CF" 2>/dev/null; then
     {
       echo ''
-      echo '# 定时档位（夜间模式）：时间段内强制省电并改用指定档位，支持跨午夜。'
+      echo '# 定时档位时段 1（夜间）：时间段内息屏时省电并改用指定档位，支持跨午夜。'
       echo 'sched_enable=0'
       echo 'sched_start=23:00'
       echo 'sched_end=07:00'
       echo 'sched_level=extreme'
+    } >> "$CF"
+  fi
+  if ! grep -q '^sched_off_only=' "$CF" 2>/dev/null; then
+    echo 'sched_off_only=1' >> "$CF"
+  fi
+  if ! grep -q '^sched2_enable=' "$CF" 2>/dev/null; then
+    {
+      echo ''
+      echo '# 定时档位时段 2（午间）：默认模板 12:30-14:00，默认关闭。'
+      echo 'sched2_enable=0'
+      echo 'sched2_start=12:30'
+      echo 'sched2_end=14:00'
+      echo 'sched2_level=extreme'
+    } >> "$CF"
+  fi
+  if ! grep -q '^sched3_enable=' "$CF" 2>/dev/null; then
+    {
+      echo ''
+      echo '# 定时档位时段 3（自定义）：默认模板 18:00-19:00，默认关闭。'
+      echo 'sched3_enable=0'
+      echo 'sched3_start=18:00'
+      echo 'sched3_end=19:00'
+      echo 'sched3_level=balanced'
     } >> "$CF"
   fi
 }

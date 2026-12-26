@@ -16,6 +16,7 @@ SYS_ROOT=${PHONESAVER_SYS_ROOT:-/sys}
 # v2.8.0：运行健康摘要与节点护栏。health 是给 WebUI 读的易失状态，
 # 不参与还原；state 仍只保存还原所需的原始目标。
 HEALTH="$MODDIR/health"
+CFG_STAMP="$MODDIR/.cfg_seen"
 GUARD_DIR="$MODDIR/guard"
 APPLY_LIMITS=""
 GUARD_HEALTH=""
@@ -23,8 +24,12 @@ GOV_HEALTH=""
 # v2.8.1：ROM 压得比目标更低时不再刷进/出日志，只累计到 health 摘要。
 STRICT_HITS=0
 STRICT_DETAIL=""
+LIM_DETAIL=""
 # v2.8.1：检测到第三方 CPU 调度器（如 Uperf）时跳过 CPU 限频，只保留 GPU。
 EXT_CPU=""
+# v2.8.5 修订：外部调度器扫描结果缓存（见 detect_external_cpu）
+EXT_SCAN_TS=""
+EXT_SCAN_VAL=""
 
 # ---------- 日志 ----------
 log() {
@@ -133,7 +138,7 @@ health_write() {
   hw_state=$1
   hw_hit_bucket=$DRIFT_HITS
   hw_sup_bucket=$DRIFT_SUPPRESSED
-  hw_sig="$hw_state|$LOG_LAST_DRIFT_KEY|$APPLY_LIMITS|$GUARD_HEALTH|$GOV_HEALTH|$hw_hit_bucket|$hw_sup_bucket|$STRICT_HITS|$STRICT_DETAIL|$EXT_CPU"
+  hw_sig="$hw_state|$LOG_LAST_DRIFT_KEY|$APPLY_LIMITS|$GUARD_HEALTH|$GOV_HEALTH|$hw_hit_bucket|$hw_sup_bucket|$STRICT_HITS|$STRICT_DETAIL|$EXT_CPU|${LIM_DETAIL:-}|${SCHED_SUMMARY:-idle}"
   [ "$hw_sig" = "$HEALTH_SIG" ] && return 0
   {
     printf 'STATE %s\n' "$hw_state"
@@ -147,7 +152,9 @@ health_write() {
     printf 'GUARD %s\n' "$GUARD_HEALTH"
     printf 'STRICT %s\n' "$STRICT_HITS"
     printf 'STRICT_DETAIL %s\n' "$STRICT_DETAIL"
+    printf 'LIMIT_DETAIL %s\n' "${LIM_DETAIL:-}"
     printf 'EXTCPU %s\n' "$EXT_CPU"
+    printf 'SCHED %s\n' "${SCHED_SUMMARY:-idle}"
     printf 'TS %s\n' "$(date '+%F %T')"
   } > "$HEALTH.tmp" 2>/dev/null && mv -f "$HEALTH.tmp" "$HEALTH" 2>/dev/null
   HEALTH_SIG=$hw_sig
@@ -240,6 +247,15 @@ reset_config() {
   CFG_SCHED_START="23:00"
   CFG_SCHED_END="07:00"
   CFG_SCHED_LEVEL=extreme
+  CFG_SCHED_OFF_ONLY=1
+  CFG_SCHED2=0
+  CFG_SCHED2_START="12:30"
+  CFG_SCHED2_END="14:00"
+  CFG_SCHED2_LEVEL=extreme
+  CFG_SCHED3=0
+  CFG_SCHED3_START="18:00"
+  CFG_SCHED3_END="19:00"
+  CFG_SCHED3_LEVEL=balanced
 }
 
 config_warn() {
@@ -348,25 +364,40 @@ load_config() {
         ;;
       sched_enable)
         case "$val" in 0|1) CFG_SCHED=$val ;; esac ;;
-      sched_start|sched_end)
+      sched2_enable)
+        case "$val" in 0|1) CFG_SCHED2=$val ;; esac ;;
+      sched3_enable)
+        case "$val" in 0|1) CFG_SCHED3=$val ;; esac ;;
+      sched_off_only)
+        case "$val" in 0|1) CFG_SCHED_OFF_ONLY=$val ;; esac ;;
+      sched_start|sched_end|sched2_start|sched2_end|sched3_start|sched3_end)
         # HH:MM（00:00-23:59），非法值保留默认并记录诊断
         case "$val" in
           [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
-          *) config_warn "$key='$val' (want HH:MM)" ;;
+          *) config_warn "$key='$val' (want HH:MM)"; continue ;;
         esac
-        if [ "$key" = "sched_start" ]; then
-          case "$val" in
-            [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) CFG_SCHED_START=$val ;;
-          esac
-        else
-          case "$val" in
-            [0-9]:[0-5][0-9]|[0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) CFG_SCHED_END=$val ;;
-          esac
-        fi ;;
+        case "$key" in
+          sched_start)  CFG_SCHED_START=$val ;;
+          sched_end)    CFG_SCHED_END=$val ;;
+          sched2_start) CFG_SCHED2_START=$val ;;
+          sched2_end)   CFG_SCHED2_END=$val ;;
+          sched3_start) CFG_SCHED3_START=$val ;;
+          sched3_end)   CFG_SCHED3_END=$val ;;
+        esac ;;
       sched_level)
         case "$val" in
           light|balanced|extreme) CFG_SCHED_LEVEL=$val ;;
           *) config_warn "sched_level='$val' (want light/balanced/extreme), using $CFG_SCHED_LEVEL" ;;
+        esac ;;
+      sched2_level)
+        case "$val" in
+          light|balanced|extreme) CFG_SCHED2_LEVEL=$val ;;
+          *) config_warn "sched2_level='$val' (want light/balanced/extreme), using $CFG_SCHED2_LEVEL" ;;
+        esac ;;
+      sched3_level)
+        case "$val" in
+          light|balanced|extreme) CFG_SCHED3_LEVEL=$val ;;
+          *) config_warn "sched3_level='$val' (want light/balanced/extreme), using $CFG_SCHED3_LEVEL" ;;
         esac ;;
       poll)
         case "$val" in
@@ -831,6 +862,40 @@ restore_all() {
   return 0
 }
 
+# v2.8.5：切换档位 / 配置变化重套用时，先把原始备份值写回但不删除备份文件。
+# 旧版 restore_all 每次切档都删备份再重新备份当前值：一旦原值被 ROM 动态限频
+# 夹在较低位置（如一加 Ace 3 Pro 夜间极限档下 policy2 max 被夹回 1824000），
+# 原值就会被“棘轮”永久改写成夹后值，退出定时也恢复不到硬件原上限。
+# 保留备份后，后续 apply_level 的 backup_node 直接复用最初原值，不再退化。
+restore_keep() {
+  APPLY_LIMITS=''
+  [ -d "$BK" ] || return 0
+  RK_FAIL=0
+  for stage in governor max_freq min_freq max_gpuclk hispeed online; do
+    for bf in "$BK"/*; do
+      [ -f "$bf" ] || continue
+      case "$bf" in
+        *"$stage"*) ;;
+        *) continue ;;
+      esac
+      p=$(sed -n '1p' "$bf" 2>/dev/null)
+      v=$(sed -n '2p' "$bf" 2>/dev/null)
+      if [ -z "$p" ] || [ -z "$v" ]; then
+        continue
+      fi
+      if ! restore_backup_file "$bf"; then
+        RK_FAIL=$((RK_FAIL + 1))
+        log "restore before switch failed: $p (expected $v); backup kept"
+      fi
+    done
+  done
+  # 注意：不删 $BK，也不删 $STATE（保留 GOVFALLBACK / EXTCPU 标记供 apply_level 复用）。
+  if [ "$RK_FAIL" -gt 0 ]; then
+    return 1
+  fi
+  return 0
+}
+
 # ---------- 频率选取 ----------
 policy_list() {
   ls "$SYS_ROOT/devices/system/cpu/cpufreq" 2>/dev/null | grep '^policy[0-9]*$' | sort
@@ -1134,9 +1199,21 @@ read_temp() {
 }
 
 # ---------- 屏幕状态 ----------
-# 返回码：0=息屏 1=亮屏 2=未知。全部走廉价 sysfs。
-# fb0/blank: 0=亮屏(unblank)，非 0=息屏；DRM 时代无 fb0 时读 card*-DSI-*/enabled。
+# 返回码：0=息屏 1=亮屏 2=未知。
+# v2.8.5：旧版在真机上完全失效——7 Pro / Ace 3 Pro 都没有 fb0，而 DRM 接口
+# card*-*/enabled 在息屏下仍为 enabled（7 Pro 空置 DP 口恒为 disabled 导致
+# read_screen 永远返回 0；Ace 3 Pro 只有一个 DSI enabled 导致永远返回 1）。
+# 新顺序：测试钩子 -> fb0/blank（存在才用）-> dumpsys power 的 mWakefulness
+# （Awake/Dreaming=亮屏；Asleep/Dozing 息屏显示 AOD=息屏）-> 已连接接口 dpms。
+# 绝不读 enabled，也不读亮度（AOD 下亮度非 0）。
 read_screen() {
+  if [ -n "${PHONESAVER_SCREEN_FILE:-}" ] && [ -r "$PHONESAVER_SCREEN_FILE" ]; then
+    sv=$(sed -n '1p' "$PHONESAVER_SCREEN_FILE" 2>/dev/null | tr 'A-Z' 'a-z' | tr -d ' \t\r')
+    case "$sv" in
+      off|0|asleep|dozing) return 0 ;;
+      on|1|awake) return 1 ;;
+    esac
+  fi
   blank="$SYS_ROOT/class/graphics/fb0/blank"
   if [ -r "$blank" ]; then
     v=$(node_get "$blank" | tr -d ' \t\r')
@@ -1146,14 +1223,34 @@ read_screen() {
       *) return 0 ;;
     esac
   fi
-  for d in "$SYS_ROOT"/class/drm/card*-*/enabled; do
-    [ -e "$d" ] || continue
-    v=$(node_get "$d" | tr -d ' \t\r')
-    case "$v" in
-      on|1|enabled) return 1 ;;
-      off|0|disabled) return 0 ;;
+  if command -v dumpsys >/dev/null 2>&1; then
+    rs_pw=$(dumpsys power 2>/dev/null)
+    if [ -n "$rs_pw" ]; then
+      rs_v=$(printf '%s\n' "$rs_pw" | sed -n 's/.*mWakefulness=\([^[:space:]]*\).*/\1/p' | head -n 1)
+      case "$rs_v" in
+        Asleep*|Dozing*|0|3) return 0 ;;
+        Awake*|Dreaming*|1|2) return 1 ;;
+      esac
+    fi
+  fi
+  rs_dpms_seen=0
+  rs_dpms_on=0
+  for rs_conn in "$SYS_ROOT"/class/drm/card*-*; do
+    [ -d "$rs_conn" ] || continue
+    case "$rs_conn" in *Virtual*|*Writeback*) continue ;; esac
+    [ -r "$rs_conn/status" ] && [ -r "$rs_conn/dpms" ] || continue
+    rs_st=$(node_get "$rs_conn/status" | tr -d ' \t\r')
+    [ "$rs_st" = "connected" ] || continue
+    rs_v=$(node_get "$rs_conn/dpms" | tr -d ' \t\r')
+    case "$rs_v" in
+      On) rs_dpms_seen=1; rs_dpms_on=1 ;;
+      Off) rs_dpms_seen=1 ;;
     esac
   done
+  if [ "$rs_dpms_seen" = "1" ]; then
+    [ "$rs_dpms_on" = "1" ] && return 1
+    return 0
+  fi
   return 2
 }
 
@@ -1352,6 +1449,7 @@ cleanup() {
   if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then
     rm -rf "$LOCK"
   fi
+  rm -f "$CFG_STAMP" 2>/dev/null
   # 陷阱处理完必须退出，否则 shell 会回到主循环继续跑
   exit 0
 }
@@ -1476,11 +1574,25 @@ detect_external_cpu() {
         && [ ! -e /data/adb/modules/uperf/remove ]; then
         dec_name=uperf
       fi
+      # v2.8.5 修订：旧版在这里逐个 cat /proc/<pid>/comm（本机 ~900 个进程，
+      # 每轮 900 次 fork）。激进档把 CPU 压到最低时单轮实测被拖到 30 秒以上，
+      # 直接表现为「息屏进激进 / 亮屏回原档」都要等半分钟以上。
+      # 改为一次性 grep 全部 comm（实测 63ms 对 1423ms），并缓存 60 秒，
+      # 不再每个轮询周期重复扫描。
       if [ -z "$dec_name" ]; then
-        for dec_f in /proc/[0-9]*/comm; do
-          [ -r "$dec_f" ] || continue
-          [ "$(cat "$dec_f" 2>/dev/null)" = "uperf" ] && { dec_name=uperf; break; }
-        done
+        dec_ts=$(now_mono_secs)
+        case "$dec_ts" in ''|*[!0-9]*) dec_ts=0 ;; esac
+        if [ -z "${EXT_SCAN_TS:-}" ] || [ "$dec_ts" -lt "$EXT_SCAN_TS" ] \
+          || [ $(( dec_ts - EXT_SCAN_TS )) -ge 60 ]; then
+          EXT_SCAN_TS=$dec_ts
+          EXT_SCAN_VAL=''
+          # PHONESAVER_PROC_ROOT 仅用于回归测试，真机保持 /proc。
+          dec_proc=${PHONESAVER_PROC_ROOT:-/proc}
+          if grep -q -x 'uperf' "$dec_proc"/[0-9]*/comm 2>/dev/null; then
+            EXT_SCAN_VAL=uperf
+          fi
+        fi
+        dec_name=${EXT_SCAN_VAL:-}
       fi
       ;;
   esac
@@ -1888,32 +2000,115 @@ sched_hm_min() {
   return 0
 }
 
-# 当前分钟数：测试可用 PHONESAVER_NOW_MIN 固定；否则取系统本地时间。
+# 当前分钟数：测试可用 PHONESAVER_NOW_MIN 固定或 PHONESAVER_NOW_FILE 动态读取；
+# 否则取系统本地时间。
 sched_now_min() {
   case "${PHONESAVER_NOW_MIN:-}" in
     ''|*[!0-9]*) ;;
     *) echo "$PHONESAVER_NOW_MIN"; return 0 ;;
   esac
+  if [ -n "${PHONESAVER_NOW_FILE:-}" ] && [ -r "$PHONESAVER_NOW_FILE" ]; then
+    nm_v=$(sed -n '1p' "$PHONESAVER_NOW_FILE" 2>/dev/null | tr -d ' \t\r')
+    case "$nm_v" in
+      ''|*[!0-9]*) ;;
+      *) echo "$nm_v"; return 0 ;;
+    esac
+  fi
   sched_hm_min "$(date +%H:%M)"
 }
 
-# 是否处于定时窗口内。支持跨午夜（如 23:00-07:00）；
-# 起点=终点或任一非法视为未配置，不启用。
-sched_window_active() {
-  [ "$CFG_SCHED" = "1" ] || return 1
-  sw_start=$(sched_hm_min "$CFG_SCHED_START") || return 1
-  sw_end=$(sched_hm_min "$CFG_SCHED_END") || return 1
-  [ "$sw_start" != "$sw_end" ] || return 1
-  sw_now=$(sched_now_min) || return 1
-  if [ "$sw_start" -lt "$sw_end" ]; then
-    [ "$sw_now" -ge "$sw_start" ] && [ "$sw_now" -lt "$sw_end" ]
+# $1=start_min $2=end_min $3=now_min；在窗口内返回 0，不在返回 1。
+# 支持跨午夜（start > end），起点=终点视为关闭。
+sched_in_range() {
+  [ "$1" != "$2" ] || return 1
+  if [ "$1" -lt "$2" ]; then
+    [ "$3" -ge "$1" ] && [ "$3" -lt "$2" ]
   else
-    [ "$sw_now" -ge "$sw_start" ] || [ "$sw_now" -lt "$sw_end" ]
+    [ "$3" -ge "$1" ] || [ "$3" -lt "$2" ]
   fi
+}
+
+# v2.8.5 多时段定时评估：
+#   SCHED_HIT    当前分钟是否落在某个已启用时段内
+#   SCHED_ON     本轮是否切入定时档位（结合 sched_off_only 息屏门控后的结果）
+#   SCHED_SLOT   命中的时段序号（1/2/3，重叠时低序号优先）
+#   SCHED_RANGE / SCHED_TARGET / SCHED_PAUSE / SCHED_SCR / SCHED_START_MIN / SCHED_END_MIN
+#   SCHED_SUMMARY 写入 health 供 WebUI / 排查使用
+sched_eval() {
+  SCHED_HIT=0; SCHED_ON=0; SCHED_SLOT=0; SCHED_RANGE=''; SCHED_TARGET=''
+  SCHED_PAUSE=''; SCHED_SCR=''; SCHED_START_MIN=0; SCHED_END_MIN=0
+  SCHED_SUMMARY='off'
+  [ "${CFG_ENABLED:-1}" = "1" ] || return 0
+  [ "${CFG_MODE:-always}" != "off" ] || return 0
+  sn_now=$(sched_now_min) || return 0
+  for sn_i in 1 2 3; do
+    case "$sn_i" in
+      1) sn_en=$CFG_SCHED; sn_s=$CFG_SCHED_START; sn_e=$CFG_SCHED_END; sn_l=$CFG_SCHED_LEVEL ;;
+      2) sn_en=$CFG_SCHED2; sn_s=$CFG_SCHED2_START; sn_e=$CFG_SCHED2_END; sn_l=$CFG_SCHED2_LEVEL ;;
+      *) sn_en=$CFG_SCHED3; sn_s=$CFG_SCHED3_START; sn_e=$CFG_SCHED3_END; sn_l=$CFG_SCHED3_LEVEL ;;
+    esac
+    [ "$sn_en" = "1" ] || continue
+    sn_sm=$(sched_hm_min "$sn_s") || continue
+    sn_em=$(sched_hm_min "$sn_e") || continue
+    if sched_in_range "$sn_sm" "$sn_em" "$sn_now"; then
+      SCHED_HIT=1
+      SCHED_SLOT=$sn_i
+      SCHED_RANGE="$sn_s-$sn_e"
+      SCHED_TARGET=$sn_l
+      SCHED_START_MIN=$sn_sm
+      SCHED_END_MIN=$sn_em
+      break
+    fi
+  done
+  if [ "$SCHED_HIT" != "1" ]; then
+    if [ "$CFG_SCHED" = "1" ] || [ "$CFG_SCHED2" = "1" ] || [ "$CFG_SCHED3" = "1" ]; then
+      SCHED_SUMMARY="idle (off-only=$CFG_SCHED_OFF_ONLY)"
+    else
+      SCHED_SUMMARY="off"
+    fi
+    return 0
+  fi
+  if [ "$CFG_SCHED_OFF_ONLY" = "1" ]; then
+    read_screen
+    SCHED_SCR=$?
+    if [ "$SCHED_SCR" = "0" ]; then
+      SCHED_ON=1
+      SCHED_SUMMARY="slot$SCHED_SLOT $SCHED_RANGE $SCHED_TARGET active(screen-off)"
+    elif [ "$SCHED_SCR" = "1" ]; then
+      SCHED_PAUSE="screen-on"
+      SCHED_SUMMARY="slot$SCHED_SLOT $SCHED_RANGE paused:screen-on"
+    else
+      SCHED_PAUSE="screen-unknown"
+      SCHED_SUMMARY="slot$SCHED_SLOT $SCHED_RANGE paused:screen-unknown"
+    fi
+  else
+    SCHED_ON=1
+    SCHED_SUMMARY="slot$SCHED_SLOT $SCHED_RANGE $SCHED_TARGET active(always-in-window)"
+  fi
+  return 0
+}
+
+# 分段休眠中的定时守卫（仅定时窗口内运行）：每 ~10s 检查一次屏幕与窗口，
+# 一旦亮屏（定时档生效中）或再息屏（亮屏暂停中）或离开窗口就提前结束休眠。
+# 挂起 deep sleep 时 nanosleep 随系统挂起，不会额外唤醒 CPU。
+sched_sleep_guard() {
+  [ "${SCHED_WAKE_GUARD:-0}" = "1" ] || return 0
+  # 直接复用 sched_eval 评估全部 3 个时段（含优先级与息屏门控）：
+  # 只有切入状态（SCHED_ON）或命中状态（SCHED_HIT）真正翻转才唤醒主循环重算，
+  # 未翻转时立即继续休眠，绝不空跑主循环、不额外耗电。
+  sg_old_on=${SCHED_ON:-0}
+  sg_old_hit=${SCHED_HIT:-0}
+  sched_eval
+  if [ "$SCHED_ON" != "$sg_old_on" ] || [ "$SCHED_HIT" != "$sg_old_hit" ]; then
+    return 1
+  fi
+  return 0
 }
 
 decide_and_apply() {
   load_config
+  # 记录本次已读取的 config 时间戳：休眠中靠内建 -nt 比较，config 一改立即醒来（不等满整个 poll）。
+  [ -d "$MODDIR" ] && : > "$CFG_STAMP" 2>/dev/null
   FAST_GPU_ACTIVE=0
   log_config_diag
   EXT_CPU=$(detect_external_cpu)
@@ -1926,6 +2121,12 @@ decide_and_apply() {
   THERMAL_ON=0
   BOOST_ON=0
   APPLY_FLAGS=''
+  SCHED_ON=0
+  SCHED_HIT=0
+  SCHED_WAKE_GUARD=0
+  SCHED_SUMMARY='off'
+  LIM_DETAIL=''
+  dreason=''
   active=0
   saver_active && active=1
   st_sig=$(sed -n 's/^APPLY //p' "$STATE" 2>/dev/null | head -n 1)
@@ -1945,22 +2146,22 @@ decide_and_apply() {
   case "$CFG_MODE" in
     always)
       should=1
-      log_reason "mode=always -> save"
+      dreason="mode=always -> save"
       ;;
     battery)
       if read_battery; then
         if [ "$BAT_CHARGING" = "1" ]; then
           should=0
-          log_reason "battery=$BAT_LEVEL charging -> restore"
+          dreason="battery=$BAT_LEVEL charging -> restore"
         elif [ "$BAT_LEVEL" -le "$CFG_THRESHOLD" ]; then
           should=1
-          log_reason "battery=$BAT_LEVEL <= threshold=$CFG_THRESHOLD -> save"
+          dreason="battery=$BAT_LEVEL <= threshold=$CFG_THRESHOLD -> save"
         elif [ "$BAT_LEVEL" -ge $((CFG_THRESHOLD + 5)) ]; then
           should=0
-          log_reason "battery=$BAT_LEVEL >= threshold+5=$((CFG_THRESHOLD + 5)) -> restore"
+          dreason="battery=$BAT_LEVEL >= threshold+5=$((CFG_THRESHOLD + 5)) -> restore"
         else
           should=$active
-          log_reason "battery=$BAT_LEVEL in band -> keep (active=$active)"
+          dreason="battery=$BAT_LEVEL in band -> keep (active=$active)"
         fi
         # 低电量自动加深（batt_boost，默认开）：电量 <=15% 升一档，
         # >=20% 恢复（滞回），充电时不生效
@@ -1977,35 +2178,51 @@ decide_and_apply() {
           if [ "$nboost" = "1" ]; then
             eff_level=$(escalate "$eff_level")
             BOOST_ON=1
-            log_reason "battery=$BAT_LEVEL <= 15 -> boost to $eff_level"
+            dreason="battery=$BAT_LEVEL <= 15 -> boost to $eff_level"
           fi
         fi
       else
         should=$active
-        log_reason "battery unreadable -> keep (active=$active)"
+        dreason="battery unreadable -> keep (active=$active)"
       fi
       ;;
   esac
 
-  # 定时档位（夜间模式）：设定时间段内强制省电并改用指定档位。
-  # 跨午夜自动处理（如 23:00-07:00），窗口结束回到原模式/原档位。
-  SCHED_ON=0
-  if [ "$CFG_SCHED" = "1" ] && sched_window_active; then
+  # 多时段定时：设定时间段内（默认要求息屏）强制省电并切指定档位，离开时段或亮屏即回原规则。
+  sched_eval
+  if [ "$SCHED_ON" = "1" ]; then
     should=1
-    eff_level=$CFG_SCHED_LEVEL
-    SCHED_ON=1
-    log_reason "schedule $CFG_SCHED_START-$CFG_SCHED_END -> $eff_level"
+    eff_level=$SCHED_TARGET
+    if [ "$CFG_SCHED_OFF_ONLY" = "1" ]; then
+      dreason="schedule $SCHED_RANGE -> $eff_level (slot$SCHED_SLOT, screen-off)"
+      SCHED_WAKE_GUARD=1
+    else
+      dreason="schedule $SCHED_RANGE -> $eff_level"
+      SCHED_WAKE_GUARD=0
+    fi
+  elif [ "$SCHED_HIT" = "1" ]; then
+    # 时段内但亮屏暂停：不覆盖原模式的 should/eff_level（例如 always 下用回原档位 level）。
+    [ -n "$SCHED_PAUSE" ] && dreason="$dreason (slot$SCHED_SLOT paused: $SCHED_PAUSE)"
+    if [ "$CFG_SCHED_OFF_ONLY" = "1" ]; then SCHED_WAKE_GUARD=1; else SCHED_WAKE_GUARD=0; fi
+  fi
+  if [ "$CFG_SCHED_OFF_ONLY" = "1" ] \
+    && [ "${CFG_SCHED}${CFG_SCHED2}${CFG_SCHED3}" != "000" ]; then
+    SCHED_WAKE_GUARD=1
   fi
 
   # 息屏省电（可选开关）：亮屏规则之外，息屏时也应用省电（无视电量与充电）
   if [ "$should" = "0" ] && [ "$CFG_SCREEN_OFF_SAVE" = "1" ]; then
-    read_screen
-    sc=$?
+    if [ -n "$SCHED_SCR" ]; then
+      sc=$SCHED_SCR
+    else
+      read_screen
+      sc=$?
+    fi
     if [ "$sc" = "0" ]; then
       should=1
-      log_reason "screen off -> save (screen_off_save)"
+      dreason="$dreason; screen off -> save (screen_off_save)"
     elif [ "$sc" = "2" ]; then
-      log_reason "screen state unknown -> battery rule only"
+      dreason="$dreason; screen state unknown -> battery rule only"
     fi
   fi
 
@@ -2019,16 +2236,19 @@ decide_and_apply() {
           should=1
           eff_level=extreme
           THERMAL_ON=1
-          log_reason "thermal ${BAT_TEMP} >= 450 -> extreme boost"
+          dreason="thermal ${BAT_TEMP} >= 450 -> extreme boost"
         elif [ "$BAT_TEMP" -ge 430 ] && [ "$(saver_level)" = "extreme" ]; then
           should=1
           eff_level=extreme
           THERMAL_ON=1
-          log_reason "thermal ${BAT_TEMP} in band -> keep extreme"
+          dreason="thermal ${BAT_TEMP} in band -> keep extreme"
         fi
         ;;
     esac
   fi
+  # v2.8.5：一轮只汇总一条最终原因写一次日志。旧版先写 mode=... 再写 schedule ...
+  # 两条交替不同导致 log_reason 去重失效，7 Pro 夜间 500 行日志全被这两行刷满。
+  [ -n "$dreason" ] && log_reason "$dreason"
 
   # 状态标志行（供 WebUI 显示 高温/低电量 标签）
   APPLY_FLAGS='flags'
@@ -2093,8 +2313,13 @@ decide_and_apply() {
     elif [ "$(saver_level)" != "$eff_level" ] || [ "$gpu_mismatch" = "1" ] \
       || [ "$st_sig" != "$cur_sig" ] || [ "$ext_mismatch" = "1" ]; then
       if [ "$st_sig" != "$cur_sig" ]; then
-        GOV_FALLBACK=0
-        GOV_HEALTH=""
+        # 只有 gov_switch 位变化才重置 GOV_FALLBACK（st_sig/cur_sig 第 2 段是 gov_switch）
+        st_govbit=${st_sig#*|}; st_govbit=${st_govbit%%|*}
+        cur_govbit=${cur_sig#*|}; cur_govbit=${cur_govbit%%|*}
+        if [ "$st_govbit" != "$cur_govbit" ]; then
+          GOV_FALLBACK=0
+          GOV_HEALTH=""
+        fi
         log "apply config changed; re-applying from originals"
       elif [ "$ext_mismatch" = "1" ]; then
         GOV_FALLBACK=0
@@ -2105,7 +2330,7 @@ decide_and_apply() {
       else
         log "config changed; re-applying from originals"
       fi
-      restore_all
+      restore_keep
       apply_level "$eff_level"
     else
       # 全量漂移检测：默认只记日志；drift_repair=1 时对“被 ROM 抬高”的
@@ -2122,6 +2347,7 @@ decide_and_apply() {
       drepaired=''
       dclamped=''
       dblocked=''
+      dlim=''
       GUARD_HEALTH=''
       while [ $# -ge 2 ]; do
         dpol=$1
@@ -2160,14 +2386,23 @@ decide_and_apply() {
           case "$dmin" in
             [0-9]*)
               if [ "$dtgt" -lt "$dmin" ] 2>/dev/null; then
-                # 目标低于当前 min，已经不可达。只把当前 max 压到 min；
-                # 如果当前 max 已经低于 min，绝不反向抬高。
-                # state 保留原始 dtgt，等 ROM 放宽 min 后还能回到原目标。
+                # 目标低于当前 min，已经不可达。
+                guard_forget "$dpol"
+                # v2.8.5 修复：如果当前 max 已经等于 min（上限早已压到 ROM 允许的最低点，
+                # 如 Ace 3 Pro 定时档下 policy0 max=min=672000），这不是“模块被绕过”，
+                # 不再计 cpu:limit 漂移和 blocked（旧版每 30 分钟刷 drift: sustained cpu:limit
+                # 且把 health 误标为 limited）；只作为下限提示记到 dlim 供 health 展示。
+                if [ "$dcur" = "$dmin" ]; then
+                  case "$dpol" in
+                    gpu:*) ;;
+                    *) dlim="$dlim $dpol:min=$dmin>target=$dtgt;" ;;
+                  esac
+                  continue
+                fi
                 case "$dpol" in
                   gpu:*) dkey_gpu="gpu:limit" ;;
                   *) dkey_cpu="cpu:limit" ;;
                 esac
-                guard_forget "$dpol"
                 if [ "$CFG_DRIFT_REPAIR" = "1" ]; then
                   if [ "$dcur" -gt "$dmin" ] 2>/dev/null; then
                     if repair_node "$dp" "$dmin"; then
@@ -2263,15 +2498,18 @@ decide_and_apply() {
       fi
       if [ -n "$dstrict" ]; then
         STRICT_HITS=$((STRICT_HITS + 1))
-        STRICT_DETAIL=$dstrict
+        STRICT_DETAIL=$(printf '%s' "${dstrict%;}" | sed 's/^ //')
       else
         STRICT_HITS=0
         STRICT_DETAIL=""
       fi
-      [ -n "$drepaired" ] && dmsg="$dmsg repaired:$drepaired;"
-      [ -n "$dclamped" ] && dmsg="$dmsg clamped:$dclamped;"
-      [ -n "$dblocked" ] && dmsg="$dmsg blocked:$dblocked;"
+      [ -n "$drepaired" ] && dmsg="$dmsg repaired:${drepaired%;};"
+      [ -n "$dclamped" ] && dmsg="$dmsg clamped:${dclamped%;};"
+      [ -n "$dblocked" ] && dmsg="$dmsg blocked:${dblocked%;};"
       [ -n "$dguard" ] && dmsg="$dmsg guarded:$dguard;"
+      # dlim 是“已压到 ROM 下限、目标受 ROM min 约束”的提示信息，不进 drift 日志、不改 dkey，
+      # 仅在 health 的 LIMIT_DETAIL 中展示，避免触发 health limited 与 drift 刷屏。
+      [ -n "$dlim" ] && LIM_DETAIL=$(printf '%s' "${dlim%;}" | sed 's/^ //') || LIM_DETAIL=""
       # v2.8.0：日志聚合键只取“主条件”，避免 7 Pro 的 policy0 min 抖动、
       # Ace 的 GPU 每轮回写把同一个问题拆成多条。CPU 上限优先，其次 GPU，
       # 最后才用纯 governor；详情仍然完整保留在 dmsg 与 health。
@@ -2310,7 +2548,9 @@ decide_and_apply() {
   # 拉到 3 倍会让息屏省电最多延迟 3 倍才生效。
   NEXT_SLEEP=$CFG_POLL
   if [ "$should" = "0" ] && [ "$active" = "0" ] \
-    && [ "$CFG_SCREEN_OFF_SAVE" != "1" ] && [ -n "$BAT_LEVEL" ]; then
+    && [ "$CFG_SCREEN_OFF_SAVE" != "1" ] && [ -n "$BAT_LEVEL" ] \
+    && [ "${SCHED_HIT:-0}" != "1" ] \
+    && [ "${CFG_SCHED:-0}" != "1" ] && [ "${CFG_SCHED2:-0}" != "1" ] && [ "${CFG_SCHED3:-0}" != "1" ]; then
     if [ "$BAT_LEVEL" -ge $((CFG_THRESHOLD + 15)) ] 2>/dev/null; then
       NEXT_SLEEP=$(( CFG_POLL * 3 ))
       [ "$NEXT_SLEEP" -gt 3600 ] && NEXT_SLEEP=3600
@@ -2324,17 +2564,59 @@ decide_and_apply() {
 
 # 分段 sleep（每段最长 5 秒）：保证停止信号能在 5 秒内触发还原，
 # 同时每段唤醒开销可忽略（挂起时 nanosleep 不会唤醒设备）。
+# 读取包含深睡挂起时间的单调秒数（/proc/uptime 对应 CLOCK_BOOTTIME，不受手动改时钟影响）。
+# 纯 shell 内建 read，不 fork 子进程；读取异常回退 date +%s。
+now_mono_secs() {
+  ns_v=''
+  IFS='.' read -r ns_v ns_rest < /proc/uptime 2>/dev/null || true
+  case "$ns_v" in
+    ''|*[!0-9]*) date +%s 2>/dev/null ;;
+    *) printf '%s\n' "$ns_v" ;;
+  esac
+}
+
 sleep_chunked() {
   st_total=$1
-  st_done=0
-  while [ "$st_done" -lt "$st_total" ]; do
-    st_chunk=$(( st_total - st_done ))
-    [ "$st_chunk" -gt 5 ] && st_chunk=5
+  case "$st_total" in ''|*[!0-9]*) st_total=55 ;; esac
+  st_slice=${PHONESAVER_SLICE_MAX:-5}
+  case "$st_slice" in ''|*[!0-9]*) st_slice=5 ;; esac
+  [ "$st_slice" -ge 1 ] 2>/dev/null || st_slice=1
+  [ "$st_slice" -le 5 ] 2>/dev/null || st_slice=5
+  st_start=$(now_mono_secs)
+  case "$st_start" in ''|*[!0-9]*) st_start=0 ;; esac
+  st_last_guard=$st_start
+  st_guard_ivl=8
+  while true; do
+    # config 修改后立即提前结束休眠（内建 -nt，零外部进程开销；不持唤醒锁不影响深睡）。
+    if [ -r "$MODDIR/config" ] && [ "$MODDIR/config" -nt "$CFG_STAMP" ]; then
+      return 0
+    fi
+    st_now=$(now_mono_secs)
+    case "$st_now" in ''|*[!0-9]*) st_now=$st_start ;; esac
+    st_done=$(( st_now - st_start ))
+    # 用含挂起时间的 /proc/uptime 计算已过去墙钟时间：深睡醒来一旦超过应睡时长立即结束，
+    # 不再按“累计清醒时长”补睡，避免定时结束/配置生效在深睡后被拖延十几分钟。
+    [ "$st_done" -ge "$st_total" ] && break
+    st_rem=$(( st_total - st_done ))
+    st_chunk=$st_rem
+    [ "$st_chunk" -gt "$st_slice" ] && st_chunk=$st_slice
     sleep "$st_chunk" 2>/dev/null || return 0
-    st_done=$(( st_done + st_chunk ))
     # 分段唤醒本来就每 5 秒一次，顺带检查 GPU 是否被 ColorOS 抬高；
     # 只在 active 且有 GPU 目标时生效，不增加额外唤醒。
     [ "$FAST_GPU_ACTIVE" = "1" ] && gpu_fast_guard
+    # 屏幕/时段复检按 /proc/uptime 墙钟差计算（含深睡挂起时间）：
+    # 深睡中 CPU 因亮屏或系统事件自然醒来时，只要距上次复检已满 8 秒墙钟就立即复检，
+    # 不再按“累计睡满 2 段清醒 sleep”导致深睡后亮屏恢复被拖慢到 20 秒以上。
+    if [ "${SCHED_WAKE_GUARD:-0}" = "1" ]; then
+      st_now_g=$(now_mono_secs)
+      case "$st_now_g" in ''|*[!0-9]*) st_now_g=$st_last_guard ;; esac
+      if [ $(( st_now_g - st_last_guard )) -ge "$st_guard_ivl" ]; then
+        st_last_guard=$st_now_g
+        if ! sched_sleep_guard; then
+          return 0
+        fi
+      fi
+    fi
   done
   return 0
 }
@@ -2342,7 +2624,14 @@ sleep_chunked() {
 # ---------- 主循环 ----------
 load_config
 SCHED_DESC=off
-[ "$CFG_SCHED" = "1" ] && SCHED_DESC="$CFG_SCHED_START-$CFG_SCHED_END:$CFG_SCHED_LEVEL"
+SD_PARTS=''
+if [ "$CFG_SCHED" = "1" ]; then SD_PARTS="$CFG_SCHED_START-$CFG_SCHED_END:$CFG_SCHED_LEVEL"; fi
+if [ "$CFG_SCHED2" = "1" ]; then [ -n "$SD_PARTS" ] && SD_PARTS="$SD_PARTS,"; SD_PARTS="$SD_PARTS$CFG_SCHED2_START-$CFG_SCHED2_END:$CFG_SCHED2_LEVEL"; fi
+if [ "$CFG_SCHED3" = "1" ]; then [ -n "$SD_PARTS" ] && SD_PARTS="$SD_PARTS,"; SD_PARTS="$SD_PARTS$CFG_SCHED3_START-$CFG_SCHED3_END:$CFG_SCHED3_LEVEL"; fi
+if [ -n "$SD_PARTS" ]; then
+  if [ "$CFG_SCHED_OFF_ONLY" = "1" ]; then SD_GATE="off"; else SD_GATE="any"; fi
+  SCHED_DESC="$SD_PARTS@$SD_GATE"
+fi
 log "config: mode=$CFG_MODE level=$CFG_LEVEL threshold=$CFG_THRESHOLD thermal=$CFG_THERMAL batt_boost=$CFG_BATT_BOOST screen_off_save=$CFG_SCREEN_OFF_SAVE gov_switch=$CFG_GOV_SWITCH drift_repair=$CFG_DRIFT_REPAIR gpu_save=$CFG_GPU_SAVE gpu_devices=[${CFG_GPU_DEVICES:-auto}] exclude=[${CFG_EXCLUDE:-none}] sched=[$SCHED_DESC]"
 log_config_diag
 # 回归/自检钩子：只跑一次 GPU 快速护栏后退出，不进入主循环。

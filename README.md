@@ -1,51 +1,61 @@
 # 续航天平 PowerBalance
 
-一个面向 Android 的 Magisk 模块：电量低、息屏或到设定时间段时自动给 CPU / GPU 降频省电，条件结束后按原值还原。
+一个面向 Android 的 Magisk 模块：电量低、息屏或在设定时间段内自动给 CPU / GPU 降频省电，条件结束后按原值还原。
 
-**当前版本：v2.8.4 / versionCode 27**
+**当前版本：v2.8.5 / versionCode 28**
 
-作者：酷安@一颗初心 · 反馈群：QQ 517697821
+作者：酷安@一颗初心 · QQ 反馈群：**517697821**
 
-## v2.8.4 重点
+## v2.8.5 重点
 
-- **新增定时档位（夜间模式）**：设定时间段内自动切到指定档位（轻度 / 均衡 / 激进，默认激进），结束后自动回到原模式与原档位；支持跨午夜（如 `23:00`–`07:00`），WebUI 新增「定时档位」卡片。
-- **冲突日志去重**：冲突结果只在变化时写日志，不再每次巡检重复打印 `conflict: none detected`。
-- **爱玩机工具箱判定收紧**：只在存在开机自动套用脚本（`preferredPowercfg.sh`）或已导入调度脚本（`YcPattern/powercfg.sh`）时提示冲突，仅有 `lastUseYcMode` 历史记录不再误报。
-- **修复还原后「运行健康」短暂空白**：还原删除 `health` 时同步清零健康签名，紧接着重新套用会立即重写 `health`。
-- **切档日志更直观**：档位变化记录为 `level changed balanced -> extreme; re-applying from originals`。
-- **默认配置**：沿用一加 7 Pro 当前在用设置（`mode=always`、`level=balanced`、`threshold=80`、`screen_off_save=1`、`gov_switch=1`、`poll=55`），定时档位默认关闭。
+- **多时段定时**：最多 3 个独立时段（默认模板：夜间 `23:00-07:00` 激进、午间 `12:30-14:00` 激进、自定义 `18:00-19:00` 均衡），均可单独开关、改时间和选档位，支持跨午夜，重叠时按 1 > 2 > 3 优先级执行。
+- **仅息屏时生效（默认开）**：定时时间段内不再一到点就压频，而是息屏（含 AOD）才切入定时档，亮屏立即恢复原模式/档位，再息屏自动再切入。关闭「仅息屏时生效」即恢复旧版到点直接生效。
+- **深睡计时与快速恢复**：休眠按系统启动时钟（含深睡时间）计时，不再因深睡挂起拖慢定时退出；时段内每约 8 秒墙钟间隔复检屏幕/时段状态，WebUI 保存配置几秒内自动重读。
+- **切档原值保护**：切档重套用保留最初硬件原值备份，不再把 ROM 动态夹紧后的频率误存成原值。
+- **屏幕状态识别修正**：优先读取 `mWakefulness`，解决部分一加机型屏幕状态恒反的问题；`max=min` 不再误报漂移；决策日志每轮最多一行不再刷屏。
 
 ## 功能
 
-- 三种模式：`battery`（电量低于阈值且未充电时省电）/ `always`（常驻省电）/ `off`（关闭）。
+- 三种模式：`battery`（低电量且未充电时省电）/ `always`（常驻省电）/ `off`（关闭）。
 - 三档力度：轻度 / 均衡 / 激进；CPU 按 `cpufreq/policy*` 自动发现，不绑定核心数或集群布局。
-- 息屏省电：息屏后降频，亮屏恢复。
-- 定时档位：时间段内强制省电并切指定档位，不受充电状态限制；排除名单 App 在前台时仍跳过（高温保护除外），`mode=off` 时不生效。
-- GPU 支持 kgsl / Mali / g3d / gpufreq 等主流平台自动识别，`*bus*` 节点自动排除；高通 KGSL 平台同步维护 `max_gpuclk`。
-- 改动前备份原值，退出、卸载、关闭模块或切档重套用时按原值还原；`0444` 节点临时 `chmod` 写回后恢复原权限。
-- 漂移修复：ROM 抬高 `max_freq` 时补写目标（只补高不补低）；ROM 压得更低时保持不抬高。
-- GPU 快速护栏：服务激活时每 5 秒检查一次，只补高不补低。
-- 外部调度与 ROM 自管识别：Uperf 等外部 CPU 调度器在前台时跳过 CPU 限频只留 GPU 限频；ROM 自带 `uag` / `walt` / `scx` 时进入纯降频模式，不抢 governor。
-- 冲突模块检测：`conflict_scan.sh` 扫描已装模块并分「高风险 / 需留意」两级，只提示不自动处理；WebUI 可禁用 / 删除 / 撤销。
-- WebUI：设备信息、状态读取、频率视图、运行健康、冲突模块、定时档位、运行日志与导出、恢复默认配置、QQ 反馈群、GitHub / 夸克更新入口；页头页脚保留酷安昵称。
+- 息屏省电：`screen_off_save=1` 时息屏即按档位省电（与定时时段独立）。
+- 多时段定时：3 组独立时间窗，`sched_off_only=1`（默认）仅息屏生效；排除名单 App 在前台时仍跳过（高温保护除外），`mode=off` 或总开关关闭时不生效。
+- GPU 支持 kgsl / Mali / g3d / gpufreq 等主流平台自动识别，总线/内存类节点自动排除；高通 KGSL 平台同步维护 `max_gpuclk`。
+- 改动前备份原值，退出、卸载、关闭模块时按原值还原；切档使用 `restore_keep` 保留原备份。`0444` 节点临时 `chmod` 写回后恢复原权限。
+- 漂移修复与 ROM 自适应：ROM 抬高 `max_freq` 时按节流补写（只补高不补低）；ROM 压得更低时保持不抬高；`max=min` 归为 ROM 下限信息提示不刷日志。
+- 外部调度与 ROM 自管识别：Uperf 等外部 CPU 调度器工作时跳过 CPU 限频；ROM 自带 `uag` / `walt` / `scx` 时进入纯降频模式，不抢 governor。
+- 冲突模块检测：扫描已装模块分「高风险 / 需留意」两级（爱玩机工具箱需存在真实调度脚本才提示），WebUI 可禁用 / 删除 / 撤销，绝不自动处理。
+- WebUI：设备与频率视图、运行健康（含定时实时状态）、冲突模块、多时段定时、运行日志与导出、恢复默认配置、QQ 群、更新入口；页头页脚保留酷安昵称。
 
 ## 安装
 
-1. 设备已安装 Magisk 20.4+（或 KernelSU）。
-2. 下载 `power-balance-magisk-v2.8.4.zip`。
-3. 在 Magisk「模块 → 从本地安装」选择 zip。刷入过程中有三道音量键选择（每题 8 秒，不按 = 默认）：
+1. 设备已安装 Magisk 20.4+（或兼容的 KernelSU / APatch）。
+2. 下载 `power-balance-magisk-v2.8.5.zip`。
+3. 在 Magisk「模块 → 从本地安装」选择 zip。刷入过程有三道音量键选择（每题 8 秒，不按 = 默认保留）：
    1. 冲突模块：音量上 = 标记删除全部高风险模块；音量下 / 不按 = 全部保留；
    2. 配置：音量上 = 改用默认配置（原配置备份为 `config.bak`）；音量下 / 不按 = 保留原配置并补齐新键（全新安装直接用默认配置）；
-   3. 快捷入口：音量下 = 酷安作者主页；音量上 = QQ 群 517697821。
-4. 重启后生效，打开模块 WebUI 调整参数；需要夜间自动激进时，在「定时档位」里打开开关并设好起止时间。
+   3. 快捷入口：音量下 = 打开酷安作者主页；音量上 = 加入 QQ 群 517697821。
+4. 重启后生效，打开模块 WebUI 调整参数。需要夜间 / 午间睡觉时自动激进，到「定时档位」开启对应时段即可（默认「仅息屏时生效」开启）。
 
-## 配置与日志
+## 定时配置键说明
+
+| 配置键 | 说明 | 默认值 |
+|---|---|---|
+| `sched_off_only` | 1 = 时段内仅息屏生效；0 = 到点直接生效 | `1` |
+| `sched_enable` / `sched_start` / `sched_end` / `sched_level` | 时段 1 开关 / 开始 / 结束 / 档位 | `0` / `23:00` / `07:00` / `extreme` |
+| `sched2_enable` / `sched2_start` / `sched2_end` / `sched2_level` | 时段 2 开关 / 开始 / 结束 / 档位 | `0` / `12:30` / `14:00` / `extreme` |
+| `sched3_enable` / `sched3_start` / `sched3_end` / `sched3_level` | 时段 3 开关 / 开始 / 结束 / 档位 | `0` / `18:00` / `19:00` / `balanced` |
+
+- 时间段支持跨午夜（如 `23:00`–`07:00`），起点等于终点视为关闭该时段。
+- 时间格式非法时记录一条提示日志并回退该时段默认值，不影响其他配置。
+- `health` 文件中 `SCHED` 行可查看当前定时状态：`off`、`idle (off-only=1)`、`slotN ... active(screen-off)`、`slotN ... paused:screen-on`。
+
+## 配置与日志路径
 
 - 配置：`/data/adb/modules/power-balance/config`
-- 定时档位配置键：`sched_enable`（0/1）、`sched_start`（HH:MM）、`sched_end`（HH:MM）、`sched_level`（light/balanced/extreme）
-- 运行日志：`/data/adb/modules/power-balance/service.log`（冲突巡检以 `conflict:` 开头）
+- 运行日志：`/data/adb/modules/power-balance/service.log`（自动按 `log_lines` 截断）
 - 健康摘要：`/data/adb/modules/power-balance/health`
-- 节点护栏：`/data/adb/modules/power-balance/guard/`
+- 节点备份：`/data/adb/modules/power-balance/backup/`
 - WebUI「运行日志 → 导出」会写入 `Download/PowerBalance-log-时间.txt`。
 
 ## 下载
@@ -55,11 +65,11 @@
 
 ## 验证
 
-- 模块回归：**76/76** 通过。
-- WebUI 回归：**206/206** 通过。
-- 真机 OnePlus 7 Pro：覆盖安装后运行 7 小时以上，`service.log` 共 32 行、无报错；夜间档实测进入 `extreme`（policy0 300000）并在关闭后还原 `balanced`（policy0 1113600，`min_freq` 还原 576000），`health` 正常重写。
-- 真机 OnePlus Ace 3 Pro：运行 7 小时以上，`service.log` 仅 7 行（`conflict: none detected` 只记录一次），`STATE gov`（vendor scx walt uag 下纯降频），各集群上限稳定保持在均衡目标。
+- 模块沙箱回归：**88/88** 通过；WebUI 回归：**230/230** 通过。
+- 一加 Ace 3 Pro（PJX110）：v2.8.5 刷入实测通过，ROM 厂商调度器下纯降频不抢 governor，切档原值备份无退化，`max=min` 无误报；定时闭环实测「息屏→激进 13 秒 / 亮屏→恢复 21 秒 / 再息屏→激进 10 秒」。
+- 一加 7 Pro（GM1911）：v2.8.5 覆盖安装保留原 `23:00-07:00` 配置，定时时段内实测「息屏切入激进 6 秒 → 亮屏恢复均衡 12 秒 → 再息屏再切入激进 18 秒」闭环通过，备份原值逐项一致。
 
-## 说明
+## 校验
 
-模块只写入 CPU 频率、调度器、部分大核在线状态、标准 devfreq GPU 频率节点和 KGSL `max_gpuclk`；所有写入都经过白名单校验并可还原。冲突判定基于已知模块名单、关键词与（对爱玩机工具箱）调度脚本痕迹，属于启发式规则，可能存在漏判；“需留意”级别只提示、默认不改动。不同 ROM 的节点命名可能有差异，识别不到时会跳过对应设备。
+- `power-balance-magisk-v2.8.5.zip`
+  SHA-256：`cc62897e74dba409e2960dce67e1562bb74a29eb23ec741d60b42bf5beda0240`
