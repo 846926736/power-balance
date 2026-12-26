@@ -271,6 +271,25 @@
     box-shadow:0 0 0 3px rgba(94,234,212,.08);
   }
   .time-sep{color:var(--dim);font-size:12px;flex:none;}
+  .sched-slot{
+    margin-top:12px;padding:11px 13px 8px;border:1px solid var(--line);
+    border-radius:15px;background:rgba(255,255,255,.022);
+  }
+  .sched-slot-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--line);}
+  .sched-slot-name{font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px;}
+  .sched-badge{
+    font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;
+    color:#9eeadf;background:rgba(94,234,212,.1);border:1px solid rgba(94,234,212,.24);
+  }
+  .sched-slot-desc{font-size:11.5px;color:var(--muted);margin-top:3px;}
+  .sched-slot-body{transition:opacity .2s;}
+  .sched-slot-body.off{opacity:.5;}
+  .sched-status{
+    margin-top:12px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.55;
+    background:rgba(94,234,212,.06);border:1px solid rgba(94,234,212,.2);color:#c7f6ee;
+  }
+  .sched-status[data-on="0"]{background:rgba(255,255,255,.03);border-color:var(--line);color:var(--muted);}
+  .sched-note{font-size:11px;color:var(--dim);line-height:1.55;margin-top:8px;}
   @media (max-width:520px){
     .setting .time-box{width:100%;margin-top:9px;}
     .setting .time-box input[type="time"]{flex:1;width:auto;min-width:0;}
@@ -615,7 +634,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.8.4</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.5</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -882,40 +901,103 @@
           <path d="M16.6 4.2l.55 1.55 1.55.55-1.55.55-.55 1.55-.55-1.55L14.5 6.3l1.55-.55.55-1.55Z" fill="currentColor" opacity=".55"/>
         </svg>
       </div>
-      <div><h2>定时档位</h2><p>固定时间段自动切换力度（夜间模式）</p></div>
+      <div><h2>定时档位</h2><p>多时段独立设置（夜间 / 午间 / 自定义）· 支持跨午夜</p></div>
     </div>
 
     <div class="setting">
       <div class="setting-text">
-        <div class="setting-name">启用定时</div>
-        <div class="setting-desc">时间段内强制省电并改用下方档位，结束后回到原模式；睡眠挂机建议开启</div>
+        <div class="setting-name">仅息屏时生效</div>
+        <div class="setting-desc">开启后只在时段内且手机息屏（含息屏显示 AOD）时切入；一亮屏立即恢复原模式，再息屏再切入。关闭则到点直接调整</div>
       </div>
-      <label class="switch"><input type="checkbox" id="sched_enable"><span class="slider"></span></label>
+      <label class="switch"><input type="checkbox" id="sched_off_only" checked><span class="slider"></span></label>
     </div>
 
-    <div class="setting">
-      <div class="setting-text">
-        <div class="setting-name">开始 / 结束</div>
-        <div class="setting-desc">支持跨午夜，例 23:00 → 07:00；两端相同视为关闭</div>
+    <div class="sched-slot">
+      <div class="sched-slot-head">
+        <div>
+          <div class="sched-slot-name"><span>时段 1</span><span class="sched-badge">夜间</span></div>
+          <div class="sched-slot-desc">默认模板 23:00 → 07:00</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="sched_enable" aria-label="启用时段1"><span class="slider"></span></label>
       </div>
-      <div class="time-box">
-        <input type="time" id="sched_start" value="23:00" aria-label="定时开始时间">
-        <span class="time-sep">→</span>
-        <input type="time" id="sched_end" value="07:00" aria-label="定时结束时间">
+      <div class="sched-slot-body" id="sched1_body">
+        <div class="setting">
+          <div class="setting-text"><div class="setting-name">开始 / 结束</div><div class="setting-desc">支持跨午夜；两端相同视为关闭</div></div>
+          <div class="time-box">
+            <input type="time" id="sched_start" value="23:00" aria-label="时段1开始时间">
+            <span class="time-sep">→</span>
+            <input type="time" id="sched_end" value="07:00" aria-label="时段1结束时间">
+          </div>
+        </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">时段档位</div><div class="setting-desc">睡眠挂机建议激进</div></div>
+          <div class="seg" id="sched_level" style="margin-top:8px;">
+            <button data-v="light">轻度</button>
+            <button data-v="balanced">均衡</button>
+            <button data-v="extreme">激进</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="setting">
-      <div class="setting-text">
-        <div class="setting-name">时间段档位</div>
-        <div class="setting-desc">睡眠建议激进（压到最低档）；怕影响后台同步可选均衡</div>
+    <div class="sched-slot">
+      <div class="sched-slot-head">
+        <div>
+          <div class="sched-slot-name"><span>时段 2</span><span class="sched-badge">午间</span></div>
+          <div class="sched-slot-desc">默认模板 12:30 → 14:00（午休）· 默认关闭</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="sched2_enable" aria-label="启用时段2"><span class="slider"></span></label>
       </div>
-      <div class="seg" id="sched_level">
-        <button data-v="light">轻度</button>
-        <button data-v="balanced">均衡</button>
-        <button data-v="extreme">激进</button>
+      <div class="sched-slot-body off" id="sched2_body">
+        <div class="setting">
+          <div class="setting-text"><div class="setting-name">开始 / 结束</div><div class="setting-desc">午休时段内熄屏睡觉才压频，午休玩手机不受影响</div></div>
+          <div class="time-box">
+            <input type="time" id="sched2_start" value="12:30" aria-label="时段2开始时间">
+            <span class="time-sep">→</span>
+            <input type="time" id="sched2_end" value="14:00" aria-label="时段2结束时间">
+          </div>
+        </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">时段档位</div><div class="setting-desc">怕影响消息推送可选均衡</div></div>
+          <div class="seg" id="sched2_level" style="margin-top:8px;">
+            <button data-v="light">轻度</button>
+            <button data-v="balanced">均衡</button>
+            <button data-v="extreme">激进</button>
+          </div>
+        </div>
       </div>
     </div>
+
+    <div class="sched-slot">
+      <div class="sched-slot-head">
+        <div>
+          <div class="sched-slot-name"><span>时段 3</span><span class="sched-badge">自定义</span></div>
+          <div class="sched-slot-desc">默认模板 18:00 → 19:00 · 默认关闭</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="sched3_enable" aria-label="启用时段3"><span class="slider"></span></label>
+      </div>
+      <div class="sched-slot-body off" id="sched3_body">
+        <div class="setting">
+          <div class="setting-text"><div class="setting-name">开始 / 结束</div><div class="setting-desc">自定义第三个时间段</div></div>
+          <div class="time-box">
+            <input type="time" id="sched3_start" value="18:00" aria-label="时段3开始时间">
+            <span class="time-sep">→</span>
+            <input type="time" id="sched3_end" value="19:00" aria-label="时段3结束时间">
+          </div>
+        </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">时段档位</div><div class="setting-desc">默认均衡</div></div>
+          <div class="seg" id="sched3_level" style="margin-top:8px;">
+            <button data-v="light">轻度</button>
+            <button data-v="balanced">均衡</button>
+            <button data-v="extreme">激进</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sched-status" id="schedStatus" data-on="0">定时状态：读取中…</div>
+    <div class="sched-note">时段重叠时序号小的优先（时段 1 &gt; 时段 2 &gt; 时段 3）；睡眠挂机不受充电状态限制，排除名单应用前台时仍跳过。</div>
   </section>
 
   <!-- GPU -->
@@ -1101,7 +1183,9 @@ function runSh(cmd){
 var ENUMS = {
   mode:   {v:["battery","always","off"], d:"always"},
   level:  {v:["light","balanced","extreme"], d:"balanced"},
-  sched_level: {v:["light","balanced","extreme"], d:"extreme"}
+  sched_level:  {v:["light","balanced","extreme"], d:"extreme"},
+  sched2_level: {v:["light","balanced","extreme"], d:"extreme"},
+  sched3_level: {v:["light","balanced","extreme"], d:"balanced"}
 };
 function clampInt(x, lo, hi, d){
   x = parseInt(x, 10);
@@ -1112,9 +1196,9 @@ function clampInt(x, lo, hi, d){
 }
 function cleanVal(key, v){
   if(ENUMS[key]) return ENUMS[key].v.indexOf(v) >= 0 ? v : ENUMS[key].d;
-  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "drift_repair" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save" || key === "sched_enable")
+  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "drift_repair" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save" || key === "sched_enable" || key === "sched2_enable" || key === "sched3_enable" || key === "sched_off_only")
     return (v === 1 || v === "1" || v === true) ? 1 : 0;
-  if(key === "sched_start" || key === "sched_end") {
+  if(key === "sched_start" || key === "sched_end" || key === "sched2_start" || key === "sched2_end" || key === "sched3_start" || key === "sched3_end") {
     var t = String(v).trim();
     return /^([01]?\d|2[0-3]):[0-5]\d$/.test(t) ? t : null;
   }
@@ -1129,7 +1213,7 @@ function cleanVal(key, v){
   return null;
 }
 
-var cfg = {enabled:1, mode:"always", level:"balanced", threshold:80, poll:55, core_off:0, screen_off_save:1, gov_switch:1, drift_repair:1, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:"", sched_enable:0, sched_start:"23:00", sched_end:"07:00", sched_level:"extreme"};
+var cfg = {enabled:1, mode:"always", level:"balanced", threshold:80, poll:55, core_off:0, screen_off_save:1, gov_switch:1, drift_repair:1, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:"", sched_off_only:1, sched_enable:0, sched_start:"23:00", sched_end:"07:00", sched_level:"extreme", sched2_enable:0, sched2_start:"12:30", sched2_end:"14:00", sched2_level:"extreme", sched3_enable:0, sched3_start:"18:00", sched3_end:"19:00", sched3_level:"balanced"};
 var lastHero = null;
 function rememberHero(){
   var t = el("stateText"), d = el("stateDot");
@@ -1167,10 +1251,107 @@ function parseConfig(text){
   cfg.gpu_save = c.gpu_save === "0" ? 0 : 1;
   cfg.gpu_devices = cleanVal("gpu_devices", c.gpu_devices || "");
   cfg.exclude = cleanVal("exclude", c.exclude || "");
+  cfg.sched_off_only = c.sched_off_only === "0" ? 0 : 1;
   cfg.sched_enable = c.sched_enable === "1" ? 1 : 0;
   cfg.sched_start = cleanVal("sched_start", c.sched_start || "23:00") || "23:00";
   cfg.sched_end = cleanVal("sched_end", c.sched_end || "07:00") || "07:00";
   cfg.sched_level = cleanVal("sched_level", c.sched_level || "extreme");
+  cfg.sched2_enable = c.sched2_enable === "1" ? 1 : 0;
+  cfg.sched2_start = cleanVal("sched2_start", c.sched2_start || "12:30") || "12:30";
+  cfg.sched2_end = cleanVal("sched2_end", c.sched2_end || "14:00") || "14:00";
+  cfg.sched2_level = cleanVal("sched2_level", c.sched2_level || "extreme");
+  cfg.sched3_enable = c.sched3_enable === "1" ? 1 : 0;
+  cfg.sched3_start = cleanVal("sched3_start", c.sched3_start || "18:00") || "18:00";
+  cfg.sched3_end = cleanVal("sched3_end", c.sched3_end || "19:00") || "19:00";
+  cfg.sched3_level = cleanVal("sched3_level", c.sched3_level || "balanced");
+}
+
+function schedHmToMin(hm){
+  var m = /^(\d{1,2}):(\d{2})$/.exec(String(hm));
+  if(!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+function schedHmInRange(s, e, nowMin){
+  var sm = schedHmToMin(s), em = schedHmToMin(e);
+  if(sm === null || em === null || sm === em) return false;
+  if(sm < em) return nowMin >= sm && nowMin < em;
+  return nowMin >= sm || nowMin < em;
+}
+
+var lastStateRaw = "";
+var lastHealthSched = "";
+var lastScreenWake = "";
+
+/* 定时卡片底部实时状态说明：可选传入 nowMinOverride / screenOverride 供测试。 */
+function renderSchedNow(nowMinOverride, screenOverride){
+  var box = el("schedStatus");
+  if(!box) return;
+  var txt = "";
+  var on = "0";
+  var d = new Date();
+  var nowMin = (typeof nowMinOverride === "number") ? nowMinOverride : (d.getHours() * 60 + d.getMinutes());
+  var scr = (typeof screenOverride === "string") ? screenOverride : lastScreenWake;
+  if(!scr && lastHealthSched){
+    if(lastHealthSched.indexOf("screen-off") >= 0 && lastHealthSched.indexOf("active") >= 0) scr = "Asleep";
+    else if(lastHealthSched.indexOf("paused:screen-on") >= 0) scr = "Awake";
+  }
+  var lvlCn = {light:"轻度", balanced:"均衡", extreme:"激进"};
+  var slots = [
+    {n:1, name:"时段 1", en:cfg.sched_enable === 1, s:cfg.sched_start, e:cfg.sched_end, l:cfg.sched_level},
+    {n:2, name:"时段 2", en:cfg.sched2_enable === 1, s:cfg.sched2_start, e:cfg.sched2_end, l:cfg.sched2_level},
+    {n:3, name:"时段 3", en:cfg.sched3_enable === 1, s:cfg.sched3_start, e:cfg.sched3_end, l:cfg.sched3_level}
+  ];
+  var flagsSched = /(^|\n)flags[^\n]*\bsched\b/.test(lastStateRaw);
+  var curLvl = String(lastStateRaw || "").split("\n")[1] || "";
+  var anyOn = slots.some(function(x){ return x.en; });
+
+  if(cfg.enabled !== 1){
+    txt = "总开关已停用：所有定时暂不生效（重新打开总开关后恢复）";
+  }else if(!anyOn){
+    txt = "未开启任何时段：打开上方任一时段开关后生效（当前均为关闭）";
+  }else{
+    var hit = null;
+    for(var i=0;i<slots.length;i++){
+      if(slots[i].en && schedHmInRange(slots[i].s, slots[i].e, nowMin)){ hit = slots[i]; break; }
+    }
+    if(hit){
+      var ln = lvlCn[hit.l] || hit.l;
+      if(cfg.sched_off_only === 1){
+        if(flagsSched && curLvl === hit.l){
+          txt = "生效中：" + hit.name + "（" + hit.s + "–" + hit.e + "）已切「" + ln + "」· 手机当前息屏";
+          on = "1";
+        }else if(scr === "Awake" || scr === "Dreaming"){
+          txt = "时段内等待息屏：" + hit.name + "（" + hit.s + "–" + hit.e + "）· 当前屏幕亮着，保持原模式/档位；息屏后自动切「" + ln + "」";
+        }else if(scr === "Asleep" || scr === "Dozing"){
+          txt = "即将生效：" + hit.name + "（" + hit.s + "–" + hit.e + "）· 手机当前息屏，正在切入「" + ln + "」（通常 10 秒内）";
+          on = flagsSched ? "1" : "0";
+        }else{
+          txt = "时段内：" + hit.name + "（" + hit.s + "–" + hit.e + "）· 仅息屏时生效（息屏切「" + ln + "」，亮屏恢复原模式）";
+          on = flagsSched ? "1" : "0";
+        }
+      }else{
+        txt = "时段内（到点直接生效）：" + hit.name + "（" + hit.s + "–" + hit.e + "）· 指定档位「" + ln + "」";
+        on = flagsSched ? "1" : "0";
+      }
+    }else{
+      var best = null, bestDiff = 99999;
+      for(var j=0;j<slots.length;j++){
+        if(!slots[j].en) continue;
+        var sm = schedHmToMin(slots[j].s);
+        if(sm === null) continue;
+        var diff = (sm - nowMin + 1440) % 1440;
+        if(diff === 0) continue;
+        if(diff < bestDiff || (diff === bestDiff && best && slots[j].n < best.n)){
+          bestDiff = diff; best = slots[j];
+        }
+      }
+      txt = best
+        ? ("未在定时时段内 · 下一时段：" + best.name + " " + best.s + " → " + best.e + " 目标「" + (lvlCn[best.l] || best.l) + "」" + (cfg.sched_off_only === 1 ? "（需息屏）" : ""))
+        : "未在定时时段内";
+    }
+  }
+  box.textContent = "定时状态：" + txt;
+  box.setAttribute("data-on", on);
 }
 
 function el(id){ return document.getElementById(id); }
@@ -1215,16 +1396,25 @@ function renderCfg(force){
   el("thermal_boost").checked = cfg.thermal_boost === 1;
   el("batt_boost").checked = cfg.batt_boost === 1;
   el("gpu_save").checked = cfg.gpu_save === 1;
+  el("sched_off_only").checked = cfg.sched_off_only === 1;
   el("sched_enable").checked = cfg.sched_enable === 1;
-  if(force || document.activeElement !== el("sched_start")) el("sched_start").value = cfg.sched_start;
-  if(force || document.activeElement !== el("sched_end")) el("sched_end").value = cfg.sched_end;
+  el("sched2_enable").checked = cfg.sched2_enable === 1;
+  el("sched3_enable").checked = cfg.sched3_enable === 1;
+  var body1 = el("sched1_body"), body2 = el("sched2_body"), body3 = el("sched3_body");
+  if(body1) body1.className = "sched-slot-body" + (cfg.sched_enable === 1 ? "" : " off");
+  if(body2) body2.className = "sched-slot-body" + (cfg.sched2_enable === 1 ? "" : " off");
+  if(body3) body3.className = "sched-slot-body" + (cfg.sched3_enable === 1 ? "" : " off");
+  ["sched_start","sched_end","sched2_start","sched2_end","sched3_start","sched3_end"].forEach(function(k){
+    var node = el(k);
+    if(node && (force || document.activeElement !== node)) node.value = cfg[k];
+  });
   if(force || document.activeElement !== el("gpu_devices")) el("gpu_devices").value = cfg.gpu_devices;
   if(force || document.activeElement !== el("exclude")) el("exclude").value = cfg.exclude;
   if(force || document.activeElement !== el("threshold")) el("threshold").value = cfg.threshold;
   if(force || document.activeElement !== el("poll")) el("poll").value = cfg.poll;
   paintRange("threshold", "thresholdVal", "%");
   paintRange("poll", "pollVal", "s");
-  ["mode","level","sched_level"].forEach(function(k){
+  ["mode","level","sched_level","sched2_level","sched3_level"].forEach(function(k){
     var btns = el(k).querySelectorAll("button");
     for(var i=0;i<btns.length;i++){
       btns[i].className = btns[i].getAttribute("data-v") === cfg[k] ? "on" : "";
@@ -1235,6 +1425,7 @@ function renderCfg(force){
   el("policyText").textContent = (lvlCn[cfg.level] || cfg.level) + " · " + (modeCn[cfg.mode] || cfg.mode);
   el("gpuTag").textContent = cfg.gpu_save ? "✓ 已纳入 · 当前 / 上限" : "未纳入 · 当前 / 上限";
   el("gpuTag").className = "tag" + (cfg.gpu_save ? " on" : "");
+  renderSchedNow();
 }
 
 var toastTimer = null;
@@ -1544,6 +1735,7 @@ function buildStatusScript(){
     "echo \"@VER@\"; grep '^version=' " + M + "/module.prop 2>/dev/null",
     'echo "@ALIVE@"; sp=$(sed -n "1p" ' + M + '/state 2>/dev/null); if [ -n "$sp" ] && [ -d "/proc/$sp" ]; then echo 1; else echo 0; fi',
     'echo "@UPT@"; cat /proc/uptime 2>/dev/null',
+    'echo "@SCR@"; dumpsys power 2>/dev/null | sed -n "s/.*mWakefulness=//p" | head -n1 | cut -d" " -f1',
     'echo "@MODS@"; sh ' + M + '/conflict_scan.sh 2>/dev/null',
     'echo "@LOG@"; tail -n 60 ' + M + '/service.log 2>/dev/null'
   ].join("; ");
@@ -1587,6 +1779,18 @@ async function doRefresh(){
   var ver = ("VER" in S) ? S.VER : null;
   var alive = ("ALIVE" in S) ? String(S.ALIVE).trim() : "";
   var lg = ("LOG" in S) ? S.LOG : null;
+  lastStateRaw = st || "";
+  lastScreenWake = ("SCR" in S) ? String(S.SCR || "").trim() : "";
+  if(lastScreenWake === "0") lastScreenWake = "Asleep";
+  else if(lastScreenWake === "3") lastScreenWake = "Dozing";
+  else if(lastScreenWake === "1") lastScreenWake = "Awake";
+  lastHealthSched = "";
+  if(hq){
+    var hlines = String(hq).split("\n");
+    for(var hi2=0; hi2<hlines.length; hi2++){
+      if(hlines[hi2].indexOf("SCHED ") === 0){ lastHealthSched = hlines[hi2].slice(6).trim(); break; }
+    }
+  }
   var hq = ("HEALTH" in S) ? S.HEALTH : null;
   var vv = ver ? ver.replace(/^version=/,"").trim() : "";
   if(vv) el("verBadge").textContent = vv;
@@ -1844,6 +2048,9 @@ async function doRefresh(){
   }
 
   function screenState(fb, drm){
+    if(lastScreenWake === "Asleep") return "息屏";
+    if(lastScreenWake === "Dozing") return "息屏（AOD 显示中）";
+    if(lastScreenWake === "Awake" || lastScreenWake === "Dreaming") return "亮屏";
     var f = fb || "", d = drm || "";
     if(/^\d+$/.test(f)) return f === "0" ? "亮屏" : "息屏";
     if(d === "enabled" || d === "on") return "亮屏";
@@ -1861,6 +2068,7 @@ async function doRefresh(){
   logEl.textContent = (lg && lg.length) ? lg : "（暂无日志）";
   if(stick) logEl.scrollTop = logEl.scrollHeight;
   else logEl.scrollTop = prevTop;
+  renderSchedNow();
 }
 
 /* ---- v2.8.2 冲突模块：解析 conflict_scan.sh 输出并渲染卡片 ---- */
@@ -2102,16 +2310,25 @@ el("drift_repair").addEventListener("change", function(){ writeCfg("drift_repair
 el("thermal_boost").addEventListener("change", function(){ writeCfg("thermal_boost", this.checked ? 1 : 0); });
 el("batt_boost").addEventListener("change", function(){ writeCfg("batt_boost", this.checked ? 1 : 0); });
 el("gpu_save").addEventListener("change", function(){ writeCfg("gpu_save", this.checked ? 1 : 0); });
-el("sched_enable").addEventListener("change", function(){ writeCfg("sched_enable", this.checked ? 1 : 0); });
-el("sched_start").addEventListener("change", function(){ if(cleanVal("sched_start", this.value) === null){ toast("时间格式应为 HH:MM", true); renderCfg(true); return; } writeCfg("sched_start", this.value); });
-el("sched_end").addEventListener("change", function(){ if(cleanVal("sched_end", this.value) === null){ toast("时间格式应为 HH:MM", true); renderCfg(true); return; } writeCfg("sched_end", this.value); });
+el("sched_off_only").addEventListener("change", function(){ writeCfg("sched_off_only", this.checked ? 1 : 0); });
+[["","1"],["2","2"],["3","3"]].forEach(function(pair){
+  var kpre = "sched" + pair[0];
+  var eid = "sched" + pair[1];
+  el(kpre + "_enable").addEventListener("change", function(){ writeCfg(kpre + "_enable", this.checked ? 1 : 0); });
+  ["start","end"].forEach(function( part ){
+    el(kpre + "_" + part).addEventListener("change", function(){
+      if(cleanVal(kpre + "_" + part, this.value) === null){ toast("时间格式应为 HH:MM", true); renderCfg(true); return; }
+      writeCfg(kpre + "_" + part, this.value);
+    });
+  });
+});
 el("gpu_devices").addEventListener("change", function(){ writeCfg("gpu_devices", this.value); });
 el("exclude").addEventListener("change", function(){ writeCfg("exclude", this.value); });
 el("threshold").addEventListener("change", function(){ writeCfg("threshold", this.value); });
 el("poll").addEventListener("change", function(){ writeCfg("poll", this.value); });
 el("threshold").addEventListener("input", function(){ paintRange("threshold", "thresholdVal", "%"); });
 el("poll").addEventListener("input", function(){ paintRange("poll", "pollVal", "s"); });
-["mode","level","sched_level"].forEach(function(k){
+["mode","level","sched_level","sched2_level","sched3_level"].forEach(function(k){
   el(k).addEventListener("click", function(e){
     var b = e.target;
     while(b && b !== this && b.getAttribute && !b.getAttribute("data-v")) b = b.parentNode;
@@ -2190,6 +2407,7 @@ async function refresh(){
 renderCfg();
 refresh();
 setInterval(refresh, 30000);
+setInterval(function(){ renderSchedNow(); }, 15000);
 </script>
 </body>
 </html>
