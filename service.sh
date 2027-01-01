@@ -61,6 +61,8 @@ log_adaptive() {
 # 现在同一组受限条件首次记录完整详情，之后默认 30 分钟才补一条
 # sustained 摘要；条件消失时写一条 cleared。完整计数在 health 里给 WebUI。
 LOG_LAST_DRIFT_KEY=""
+# v2.8.6：上一轮 clamp 日志签名（与本轮 CLAMP_MSG 比对去重）
+LOG_LAST_CLAMP="__init__"
 LOG_LAST_DRIFT_TIME=0
 DRIFT_LOG_INTERVAL=1800
 DRIFT_HITS=0
@@ -256,6 +258,11 @@ reset_config() {
   CFG_SCHED3_START="18:00"
   CFG_SCHED3_END="19:00"
   CFG_SCHED3_LEVEL=balanced
+  CFG_SCHED_DAYS=127
+  CFG_SCHED2_DAYS=127
+  CFG_SCHED3_DAYS=127
+  CFG_SCHED_SKIP_HOLIDAYS=0
+  CFG_SCHED_HOLIDAYS="2027-01-01~2027-01-03,2027-02-05~2027-02-13,2027-04-03~2027-04-05,2027-05-01~2027-05-05,2027-06-09,2027-09-15,2027-10-01~2027-10-07"
 }
 
 config_warn() {
@@ -399,6 +406,58 @@ load_config() {
           light|balanced|extreme) CFG_SCHED3_LEVEL=$val ;;
           *) config_warn "sched3_level='$val' (want light/balanced/extreme), using $CFG_SCHED3_LEVEL" ;;
         esac ;;
+      sched_days|sched2_days|sched3_days)
+        # 星期掩码：bit0=周一 ... bit6=周日，127=每天；0=该时段不运行。
+        case "$val" in
+          ''|*[!0-9]*) config_warn "$key='$val' (want 0-127), using 127" ;;
+          *) if [ "$val" -ge 0 ] 2>/dev/null && [ "$val" -le 127 ] 2>/dev/null; then
+               # 去掉前导 0，避免算术里被当成八进制（如 031 -> 25）
+               sd_norm=$(printf '%s' "$val" | sed 's/^0*//'); [ -n "$sd_norm" ] || sd_norm=0
+               case "$key" in
+                 sched_days) CFG_SCHED_DAYS=$sd_norm ;;
+                 sched2_days) CFG_SCHED2_DAYS=$sd_norm ;;
+                 sched3_days) CFG_SCHED3_DAYS=$sd_norm ;;
+               esac
+             else
+               config_warn "$key='$val' (want 0-127), using 127"
+             fi ;;
+        esac ;;
+      sched_skip_holidays)
+        case "$val" in 0|1) CFG_SCHED_SKIP_HOLIDAYS=$val ;;
+          *) config_warn "sched_skip_holidays='$val' (want 0/1), using 0" ;;
+        esac ;;
+      sched_holidays)
+        # 逗号分隔的节假日：YYYY-MM-DD、MM-DD（每年生效）或 YYYY-MM-DD~YYYY-MM-DD 区间。
+        hv_clean=""
+        hv_count=0
+        for ht in $(printf '%s' "$val" | tr ',' ' '); do
+          hv_ok=1
+          case "$ht" in
+            *~*)
+              ha=${ht%%~*}; hb=${ht#*~}
+              case "$ht" in *~*~*) hv_ok=0 ;; esac
+              # 不允许 MM-DD 跨年区间，只接受完整日期区间；起点不得晚于终点
+              if sched_valid_date "$ha" && sched_valid_date "$hb"; then
+                [ "$ha" \> "$hb" ] && hv_ok=0
+              else
+                hv_ok=0
+              fi
+              ;;
+            *)
+              sched_valid_date "$ht" || sched_valid_mmdd "$ht" || hv_ok=0
+              ;;
+          esac
+          if [ "$hv_ok" = "1" ]; then
+            hv_count=$((hv_count + 1))
+            if [ "$hv_count" -le 100 ]; then
+              if [ -z "$hv_clean" ]; then hv_clean=$ht; else hv_clean="$hv_clean,$ht"; fi
+            fi
+          else
+            config_warn "sched_holidays token '$ht' ignored"
+          fi
+        done
+        CFG_SCHED_HOLIDAYS=$hv_clean
+        ;;
       poll)
         case "$val" in
           ''|*[!0-9]*) config_warn "poll='$val' (want 5-3600), using $CFG_POLL" ;;
@@ -469,17 +528,30 @@ write_node() {
   if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
     return 0
   fi
+  # v2.8.6：写调用报错时先读回确认——ROM/内核并发写会返回错误但值已落盘。
+  wnow=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  if [ -n "$wnow" ] && [ "$wnow" = "$wv_cmp" ]; then
+    log "write ok after readback: $wp=$wv"
+    return 0
+  fi
   sleep 1
   if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
     log "write retry ok: $wp=$wv"
+    return 0
+  fi
+  wnow=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  if [ -n "$wnow" ] && [ "$wnow" = "$wv_cmp" ]; then
+    log "write retry ok (readback): $wp=$wv"
     return 0
   fi
   log "write failed: $wp (target value: $wv)"
   return 1
 }
 
-# 还原/漂移/受限节点共用：普通写失败后临时改 644，写完恢复原权限。
-# 不在这里打日志，由调用方区分“还原”“漂移修复”和“施加限制”。
+# 还原/漂移/受限节点共用：普通写失败后先读回确认（v2.8.6：ROM 并发写下写调用
+# 可能报错但值已落盘，读回一致即视为成功），未生效则退避 1 秒重试一次并再次读回，
+# 仍失败再临时改 644 写完恢复原权限。
+# 失败路径才产生日志，由调用方区分“还原”“漂移修复”和“施加限制”。
 WNC_USED_CHMOD=0
 write_node_chmod() {
   wp=$1
@@ -494,6 +566,21 @@ write_node_chmod() {
     return 0
   fi
   if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    return 0
+  fi
+  wnow=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  if [ -n "$wnow" ] && [ "$wnow" = "$wv_cmp" ]; then
+    log "write ok after readback: $wp=$wv"
+    return 0
+  fi
+  sleep 1
+  if printf '%s\n' "$wv" > "$wp" 2>/dev/null; then
+    log "write retry ok: $wp=$wv"
+    return 0
+  fi
+  wnow=$(node_get "$wp" 2>/dev/null | tr -d ' \t\r')
+  if [ -n "$wnow" ] && [ "$wnow" = "$wv_cmp" ]; then
+    log "write retry ok (readback): $wp=$wv"
     return 0
   fi
   wmode=$(stat -c '%a' "$wp" 2>/dev/null)
@@ -726,6 +813,7 @@ BK="$MODDIR/backup"
 STATE="$MODDIR/state"
 LOCK="$MODDIR/lock"
 STATS="$MODDIR/stats"
+STATS_CHARGE="$MODDIR/stats_charge"
 
 esc_path() {
   printf '%s' "$1" | tr '/' '_'
@@ -1278,7 +1366,8 @@ is_excluded() {
 # stats 格式：累计省电秒数 / 进入次数 / 上次记账 uptime 秒
 read_uptime() {
   if [ -n "$PHONESAVER_UPTIME_FILE" ] && [ -r "$PHONESAVER_UPTIME_FILE" ]; then
-    uptime_raw=$(sed -n '1p' "$PHONESAVER_UPTIME_FILE" 2>/dev/null)
+    # 与 /proc/uptime 保持一致：只取第一列秒数（测试文件可能带 idle 第二列）
+    uptime_raw=$(sed -n '1s/ .*//p' "$PHONESAVER_UPTIME_FILE" 2>/dev/null)
   else
     uptime_raw=$(sed -n '1s/ .*//p' /proc/uptime 2>/dev/null)
   fi
@@ -1307,9 +1396,29 @@ stats_save() {
   fi
 }
 
+# 本次充电周期统计（stats_charge：秒数 / 进入次数 / 上次 uptime）。
+# 充电（含插电未充、已充满）时清零并暂停累计；拔电后重新累计本次省电时长与次数。
+stats_charge_load() {
+  CH_SECONDS=0
+  CH_ENTRIES=0
+  CH_LAST=0
+  [ -r "$STATS_CHARGE" ] || return 0
+  read -r CH_SECONDS CH_ENTRIES CH_LAST < "$STATS_CHARGE" 2>/dev/null || true
+  case "$CH_SECONDS" in ''|*[!0-9]*) CH_SECONDS=0 ;; esac
+  case "$CH_ENTRIES" in ''|*[!0-9]*) CH_ENTRIES=0 ;; esac
+  case "$CH_LAST" in ''|*[!0-9]*) CH_LAST=0 ;; esac
+}
+
+stats_charge_save() {
+  if printf '%s %s %s\n' "$CH_SECONDS" "$CH_ENTRIES" "$CH_LAST" > "$STATS_CHARGE.tmp" 2>/dev/null; then
+    mv -f "$STATS_CHARGE.tmp" "$STATS_CHARGE" 2>/dev/null
+  fi
+}
+
 stats_tick() {
   [ "$PHONESAVER_ONCE" = "1" ] && [ "$PHONESAVER_STATS_FORCE" != "1" ] && return 0
   stats_load
+  stats_charge_load
   now=$(read_uptime)
   if [ "$1" = "1" ]; then
     if [ "$2" = "0" ]; then STATS_ENTRIES=$((STATS_ENTRIES + 1)); fi
@@ -1324,6 +1433,30 @@ stats_tick() {
     STATS_LAST=0
   fi
   stats_save
+
+  if [ "${BAT_CHARGING:-0}" = "1" ]; then
+    # 充电时本轮清零；只在有旧数据或文件缺失时落盘，避免每轮重写。
+    if [ "$CH_SECONDS" != "0" ] || [ "$CH_ENTRIES" != "0" ] || [ "$CH_LAST" != "0" ] || [ ! -f "$STATS_CHARGE" ]; then
+      CH_SECONDS=0; CH_ENTRIES=0; CH_LAST=0
+      stats_charge_save
+    fi
+  elif [ "$1" = "1" ]; then
+    # 拔电后第一次进入省电（或一直保持省电跨过拔电时刻）记一次进入
+    if [ "$2" = "0" ] || { [ "$CH_LAST" = "0" ] && [ "$CH_ENTRIES" = "0" ]; }; then
+      CH_ENTRIES=$((CH_ENTRIES + 1))
+    fi
+    if [ "$CH_LAST" -gt 0 ] && [ "$now" -ge "$CH_LAST" ]; then
+      CH_SECONDS=$((CH_SECONDS + now - CH_LAST))
+    fi
+    CH_LAST=$now
+    stats_charge_save
+  elif [ "$CH_LAST" -gt 0 ]; then
+    if [ "$now" -ge "$CH_LAST" ]; then
+      CH_SECONDS=$((CH_SECONDS + now - CH_LAST))
+    fi
+    CH_LAST=0
+    stats_charge_save
+  fi
 }
 
 # ---------- 状态文件与存活检查 ----------
@@ -1617,6 +1750,9 @@ apply_level() {
   APPLY_LIMITS=''
   STRICT_HITS=0
   STRICT_DETAIL=""
+  # v2.8.6：本轮被 ROM 夹住的节点（desired != effective）统一收进 CLAMP_MSG，
+  # 与上一轮完全相同就不重复写日志（Ace 3 Pro 上同一组夹值每轮都刷一遍）。
+  CLAMP_MSG=''
   # v2.8.1：外部 CPU 调度器接管时本轮不计算/不写入 CPU 目标，直接进入 GPU 部分。
   cpu_pols=''
   if [ -n "$EXT_CPU" ]; then
@@ -1717,8 +1853,10 @@ apply_level() {
         fi
         ;;
     esac
-    [ "$eff" = "$desired" ] || log "target $pol: desired=$desired effective=$eff (min=$cur_min max=$cur_max)"
     if [ "$eff" != "$desired" ]; then
+      # 注意：命令替换会吃掉末尾换行，这里显式拼一个换行符（dash 的 read 不处理无换行的末行）
+      CLAMP_MSG="${CLAMP_MSG}target $pol: desired=$desired effective=$eff (min=$cur_min max=$cur_max)
+"
       APPLY_LIMITS="$APPLY_LIMITS $pol:$eff/$desired"
     fi
 
@@ -1886,8 +2024,9 @@ apply_level() {
           fi
           ;;
       esac
-      [ "$geff" = "$gdesired" ] || log "gpu $gname: desired=$gdesired effective=$geff (min=$gmin_now max=$gmax_now)"
       if [ "$geff" != "$gdesired" ]; then
+        CLAMP_MSG="${CLAMP_MSG}gpu $gname: desired=$gdesired effective=$geff (min=$gmin_now max=$gmax_now)
+"
         APPLY_LIMITS="$APPLY_LIMITS gpu:$gname:$geff/$gdesired"
       fi
       GPU_TODO="$GPU_TODO$gdir $gdesired $geff
@@ -1971,6 +2110,12 @@ EOF
   if [ "$lvl" = "extreme" ] && [ "$CFG_CORE_OFF" = "1" ]; then
     offline_top_cores
   fi
+  if [ -n "$CLAMP_MSG" ] && [ "$CLAMP_MSG" != "$LOG_LAST_CLAMP" ]; then
+    printf '%s' "$CLAMP_MSG" | while IFS= read -r cll; do
+      [ -n "$cll" ] && log "$cll"
+    done
+  fi
+  LOG_LAST_CLAMP=$CLAMP_MSG
   set_state "$lvl" "$PAIRS"
   if [ "$CFG_GPU_SAVE" = "1" ] && [ "${GPU_N:-0}" -gt 0 ] 2>/dev/null; then
     FAST_GPU_ACTIVE=1
@@ -1984,7 +2129,112 @@ EOF
 }
 
 # ---------- 决策 ----------
-# ---------- 定时档位（v2.8.4 夜间模式） ----------
+# ---------- 定时档位（v2.8.4 夜间模式；v2.8.6 增加星期/节假日） ----------
+# 日期字符串校验：YYYY-MM-DD（月 1-12，日 1-31）与 MM-DD。
+sched_valid_date() {
+  case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    *) return 1 ;;
+  esac
+  svd_m=${1#????-}; svd_d=${svd_m#??-}; svd_m=${svd_m%%-*}
+  svd_m=${svd_m#0}; [ -n "$svd_m" ] || svd_m=0
+  svd_d=${svd_d#0}; [ -n "$svd_d" ] || svd_d=0
+  [ "$svd_m" -ge 1 ] 2>/dev/null && [ "$svd_m" -le 12 ] 2>/dev/null \
+    && [ "$svd_d" -ge 1 ] 2>/dev/null && [ "$svd_d" -le 31 ] 2>/dev/null
+}
+sched_valid_mmdd() {
+  case "$1" in
+    [0-9][0-9]-[0-9][0-9]) ;;
+    *) return 1 ;;
+  esac
+  svm_m=${1%%-*}; svm_d=${1#*-}
+  svm_m=${svm_m#0}; [ -n "$svm_m" ] || svm_m=0
+  svm_d=${svm_d#0}; [ -n "$svm_d" ] || svm_d=0
+  [ "$svm_m" -ge 1 ] 2>/dev/null && [ "$svm_m" -le 12 ] 2>/dev/null \
+    && [ "$svm_d" -ge 1 ] 2>/dev/null && [ "$svm_d" -le 31 ] 2>/dev/null
+}
+# 纯算术把日期换算成 YYYYMMDD 整数，用于区间比较（不依赖外部 sort/date）。
+sched_date_num() {
+  sdn_y=${1%%-*}; sdn_r=${1#*-}; sdn_m=${sdn_r%%-*}; sdn_d=${sdn_r#*-}
+  sdn_m=${sdn_m#0}; [ -n "$sdn_m" ] || sdn_m=0
+  sdn_d=${sdn_d#0}; [ -n "$sdn_d" ] || sdn_d=0
+  echo $(( sdn_y * 10000 + sdn_m * 100 + sdn_d ))
+}
+# 昨天日期（纯算术，跨月/跨年/闰年都正确；供跨午夜时段判定“窗口开始日”）。
+sched_prev_date() {
+  case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    *) echo ""; return 1 ;;
+  esac
+  spd_y=${1%%-*}; spd_r=${1#*-}; spd_m=${spd_r%%-*}; spd_d=${spd_r#*-}
+  spd_m=${spd_m#0}; spd_d=${spd_d#0}
+  spd_d=$(( spd_d - 1 ))
+  if [ "$spd_d" -lt 1 ]; then
+    spd_m=$(( spd_m - 1 ))
+    if [ "$spd_m" -lt 1 ]; then spd_m=12; spd_y=$(( spd_y - 1 )); fi
+    case "$spd_m" in
+      1|3|5|7|8|10|12) spd_d=31 ;;
+      4|6|9|11) spd_d=30 ;;
+      2)
+        if [ $(( spd_y % 4 )) -eq 0 ] && { [ $(( spd_y % 100 )) -ne 0 ] || [ $(( spd_y % 400 )) -eq 0 ]; }; then
+          spd_d=29
+        else
+          spd_d=28
+        fi ;;
+    esac
+  fi
+  printf '%04d-%02d-%02d\n' "$spd_y" "$spd_m" "$spd_d"
+}
+# 当前日期与星期（1=周一 … 7=周日）；测试可固定 PHONESAVER_TODAY / PHONESAVER_DOW。
+sched_today_str() {
+  case "${PHONESAVER_TODAY:-}" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) echo "$PHONESAVER_TODAY"; return 0 ;;
+  esac
+  sts_v=$(date +%F 2>/dev/null)
+  case "$sts_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) echo "$sts_v" ;; *) echo "" ;; esac
+}
+sched_dow_num() {
+  case "${PHONESAVER_DOW:-}" in
+    [1-7]) echo "$PHONESAVER_DOW"; return 0 ;;
+  esac
+  if [ -n "${PHONESAVER_TODAY:-}" ] && sched_valid_date "$PHONESAVER_TODAY"; then
+    sdn_v=$(date -d "$PHONESAVER_TODAY" +%u 2>/dev/null)
+    case "$sdn_v" in [1-7]) echo "$sdn_v"; return 0 ;; esac
+  fi
+  sdn_v=$(date +%u 2>/dev/null)
+  case "$sdn_v" in [1-7]) echo "$sdn_v" ;; *) echo 1 ;; esac
+}
+# 判断 $1=YYYY-MM-DD 是否命中节假日列表（支持 YYYY-MM-DD、MM-DD、YYYY-MM-DD~YYYY-MM-DD）。
+sched_is_holiday() {
+  sih_date=$1
+  [ -n "$sih_date" ] || return 1
+  [ -n "${CFG_SCHED_HOLIDAYS:-}" ] || return 1
+  sih_dn=$(sched_date_num "$sih_date")
+  sih_md=${sih_date#????-}
+  sih_old_ifs=$IFS
+  IFS=','
+  for sih_tok in $CFG_SCHED_HOLIDAYS; do
+    case "$sih_tok" in
+      *~*)
+        sih_a=${sih_tok%%~*}; sih_b=${sih_tok#*~}
+        case "$sih_a" in [0-9]*-[0-9]*-[0-9]*) ;; *) continue ;; esac
+        sih_an=$(sched_date_num "$sih_a"); sih_bn=$(sched_date_num "$sih_b")
+        if [ "$sih_dn" -ge "$sih_an" ] 2>/dev/null && [ "$sih_dn" -le "$sih_bn" ] 2>/dev/null; then
+          IFS=$sih_old_ifs; return 0
+        fi
+        ;;
+      *)
+        if [ "$sih_tok" = "$sih_date" ]; then IFS=$sih_old_ifs; return 0; fi
+        case "$sih_tok" in
+          [0-9][0-9]-[0-9][0-9])
+            if [ "$sih_md" = "$sih_tok" ]; then IFS=$sih_old_ifs; return 0; fi ;;
+        esac
+        ;;
+    esac
+  done
+  IFS=$sih_old_ifs
+  return 1
+}
 # 把 HH:MM 转成当天分钟数；非法返回 1。
 sched_hm_min() {
   sh_v=$1
@@ -2028,41 +2278,74 @@ sched_in_range() {
   fi
 }
 
-# v2.8.5 多时段定时评估：
-#   SCHED_HIT    当前分钟是否落在某个已启用时段内
+# v2.8.5 多时段定时评估（v2.8.6 起支持按星期运行日与跳过节假日）：
+#   SCHED_HIT    当前分钟是否落在某个已启用时段内（且当天允许运行）
 #   SCHED_ON     本轮是否切入定时档位（结合 sched_off_only 息屏门控后的结果）
 #   SCHED_SLOT   命中的时段序号（1/2/3，重叠时低序号优先）
+#   SCHED_SKIP   时间在窗口内、但被星期/节假日规则跳过的原因（如 holiday:1）
 #   SCHED_RANGE / SCHED_TARGET / SCHED_PAUSE / SCHED_SCR / SCHED_START_MIN / SCHED_END_MIN
 #   SCHED_SUMMARY 写入 health 供 WebUI / 排查使用
 sched_eval() {
   SCHED_HIT=0; SCHED_ON=0; SCHED_SLOT=0; SCHED_RANGE=''; SCHED_TARGET=''
   SCHED_PAUSE=''; SCHED_SCR=''; SCHED_START_MIN=0; SCHED_END_MIN=0
-  SCHED_SUMMARY='off'
+  SCHED_SKIP=''; SCHED_SUMMARY='off'
   [ "${CFG_ENABLED:-1}" = "1" ] || return 0
   [ "${CFG_MODE:-always}" != "off" ] || return 0
   sn_now=$(sched_now_min) || return 0
-  for sn_i in 1 2 3; do
-    case "$sn_i" in
-      1) sn_en=$CFG_SCHED; sn_s=$CFG_SCHED_START; sn_e=$CFG_SCHED_END; sn_l=$CFG_SCHED_LEVEL ;;
-      2) sn_en=$CFG_SCHED2; sn_s=$CFG_SCHED2_START; sn_e=$CFG_SCHED2_END; sn_l=$CFG_SCHED2_LEVEL ;;
-      *) sn_en=$CFG_SCHED3; sn_s=$CFG_SCHED3_START; sn_e=$CFG_SCHED3_END; sn_l=$CFG_SCHED3_LEVEL ;;
+  se_today=''; se_dow=''
+  for se_i in 1 2 3; do
+    case "$se_i" in
+      1) se_en=$CFG_SCHED; se_s=$CFG_SCHED_START; se_e=$CFG_SCHED_END; se_l=$CFG_SCHED_LEVEL; se_days=$CFG_SCHED_DAYS ;;
+      2) se_en=$CFG_SCHED2; se_s=$CFG_SCHED2_START; se_e=$CFG_SCHED2_END; se_l=$CFG_SCHED2_LEVEL; se_days=$CFG_SCHED2_DAYS ;;
+      *) se_en=$CFG_SCHED3; se_s=$CFG_SCHED3_START; se_e=$CFG_SCHED3_END; se_l=$CFG_SCHED3_LEVEL; se_days=$CFG_SCHED3_DAYS ;;
     esac
-    [ "$sn_en" = "1" ] || continue
-    sn_sm=$(sched_hm_min "$sn_s") || continue
-    sn_em=$(sched_hm_min "$sn_e") || continue
-    if sched_in_range "$sn_sm" "$sn_em" "$sn_now"; then
+    [ "$se_en" = "1" ] || continue
+    se_sm=$(sched_hm_min "$se_s") || continue
+    se_em=$(sched_hm_min "$se_e") || continue
+    if sched_in_range "$se_sm" "$se_em" "$sn_now"; then
+      # 星期 / 节假日门控：只在配置了限制时读取当天日期，默认全星期且不跳过时不增加额外进程。
+      if [ "$se_days" != "127" ] || [ "$CFG_SCHED_SKIP_HOLIDAYS" = "1" ]; then
+        [ -n "$se_today" ] || se_today=$(sched_today_str)
+        [ -n "$se_dow" ] || se_dow=$(sched_dow_num)
+        se_d=$se_today
+        se_w=$se_dow
+        # 跨午夜窗口的后半段（凌晨）归属窗口开始日（昨天）：与“23:00 开始的那一晚”语义一致。
+        if [ "$se_sm" -gt "$se_em" ] && [ "$sn_now" -lt "$se_em" ]; then
+          se_w=$((se_w - 1)); [ "$se_w" -lt 1 ] && se_w=7
+          se_d=$(sched_prev_date "$se_d")
+        fi
+        se_ok=1
+        if [ "$se_days" != "127" ]; then
+          case "$se_days" in ''|*[!0-9]*) se_days=127 ;; esac
+          if [ $(( se_days & (1 << (se_w - 1)) )) -eq 0 ]; then
+            se_ok=0
+            [ -z "$SCHED_SKIP" ] && SCHED_SKIP="weekday:$se_i"
+          fi
+        fi
+        if [ "$se_ok" = "1" ] && [ "$CFG_SCHED_SKIP_HOLIDAYS" = "1" ]; then
+          if sched_is_holiday "$se_d"; then
+            se_ok=0
+            [ -z "$SCHED_SKIP" ] && SCHED_SKIP="holiday:$se_i"
+          fi
+        fi
+        [ "$se_ok" = "1" ] || continue
+      fi
       SCHED_HIT=1
-      SCHED_SLOT=$sn_i
-      SCHED_RANGE="$sn_s-$sn_e"
-      SCHED_TARGET=$sn_l
-      SCHED_START_MIN=$sn_sm
-      SCHED_END_MIN=$sn_em
+      SCHED_SLOT=$se_i
+      SCHED_RANGE="$se_s-$se_e"
+      SCHED_TARGET=$se_l
+      SCHED_START_MIN=$se_sm
+      SCHED_END_MIN=$se_em
       break
     fi
   done
   if [ "$SCHED_HIT" != "1" ]; then
     if [ "$CFG_SCHED" = "1" ] || [ "$CFG_SCHED2" = "1" ] || [ "$CFG_SCHED3" = "1" ]; then
-      SCHED_SUMMARY="idle (off-only=$CFG_SCHED_OFF_ONLY)"
+      if [ -n "$SCHED_SKIP" ]; then
+        SCHED_SUMMARY="idle (off-only=$CFG_SCHED_OFF_ONLY, skip:$SCHED_SKIP)"
+      else
+        SCHED_SUMMARY="idle (off-only=$CFG_SCHED_OFF_ONLY)"
+      fi
     else
       SCHED_SUMMARY="off"
     fi
@@ -2123,11 +2406,15 @@ decide_and_apply() {
   APPLY_FLAGS=''
   SCHED_ON=0
   SCHED_HIT=0
+  SCHED_SKIP=''
   SCHED_WAKE_GUARD=0
   SCHED_SUMMARY='off'
   LIM_DETAIL=''
   dreason=''
   active=0
+  # 每轮都读一次电量/充电状态：除原有电量规则外，stats 的“本次充电后”也依赖
+  # BAT_CHARGING 在充电开始时清零（纯 sysfs 读取，开销可忽略）。
+  read_battery || true
   saver_active && active=1
   st_sig=$(sed -n 's/^APPLY //p' "$STATE" 2>/dev/null | head -n 1)
   cur_sig=$(config_signature)
@@ -2149,7 +2436,7 @@ decide_and_apply() {
       dreason="mode=always -> save"
       ;;
     battery)
-      if read_battery; then
+      if [ -n "$BAT_LEVEL" ]; then
         if [ "$BAT_CHARGING" = "1" ]; then
           should=0
           dreason="battery=$BAT_LEVEL charging -> restore"

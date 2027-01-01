@@ -7,8 +7,8 @@ ui_print() { echo "$1"; }
 # 版本号直接从 module.prop 读取，避免刷入页与模块本体版本不一致。
 APP_VER=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 APP_CODE=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
-[ -n "$APP_VER" ] || APP_VER="v2.8.5"
-[ -n "$APP_CODE" ] || APP_CODE="27"
+[ -n "$APP_VER" ] || APP_VER="v2.8.6"
+[ -n "$APP_CODE" ] || APP_CODE="29"
 
 # 安装时音量键快捷入口：音量下 → 酷安作者主页，音量上 → QQ 群。
 # 不支持的环境只打印地址/群号，不阻塞安装。
@@ -43,33 +43,38 @@ fi
 ui_print "  CPU / GPU 双天平 · 续航自动优化"
 ui_print "  低电量或息屏时降频，结束按原值还原"
 ui_print " "
-ui_print "  本次更新 · 对比 v2.8.4"
-ui_print " "
-ui_print "  新增 · 多时段定时 + 仅息屏生效"
-ui_print "  · 支持 3 个独立时段（夜间 / 午间 / 自定义），均可单独设起止与档位"
-ui_print "  · 新增「仅息屏时生效」（默认开）：时段内息屏才切入，一亮屏立即"
-ui_print "    恢复原模式/档位，再息屏且仍在时段内自动再切入"
-ui_print "  · 已配好的时段 1 原样保留并自动获得息屏门控（可在 WebUI 关闭）"
-ui_print "  · WebUI 定时卡片支持三个时段与实时定时状态显示"
+ui_print "  本次更新 · 对比 v2.8.5"
 ui_print " "
 ui_print "  优化"
-ui_print "  · 分段休眠内每约 10 秒复检屏幕（深睡不唤醒 CPU），亮屏更快恢复"
-ui_print "  · 决策日志每轮合并为一条，不再被 mode=always 与 schedule 交替刷屏"
-ui_print "  · 保留最初硬件原值备份，切档不再把 ROM 夹后频率当成原值"
+ui_print "  · 节点写入报错时先读回确认，再退避 1 秒重试一次；值已落盘就直接算成功，"
+ui_print "    不再因 ROM 并发写瞬时失败而整轮回滚（7 Pro 偶发约 1 分钟无省电）"
+ui_print "  · ROM 夹住频率的提示按轮去重，相同夹值不再每轮重复写日志"
+ui_print " "
+ui_print "  WebUI"
+ui_print "  · 定时任务：每个时段可按星期几运行（支持工作日 / 周末 / 每天预设，跨午夜按开始日判断）"
+ui_print "  · 定时任务：新增「跳过节假日」开关与节假日列表（内置 2027 年法定节假日，支持"
+ui_print "    YYYY-MM-DD、MM-DD 每年生效、YYYY-MM-DD~YYYY-MM-DD 区间）"
+ui_print "  · 省电统计：新增「本次充电后」累计省电时长与进入次数，充电或接电源自动清零"
+ui_print "  · 前台排除名单：直接显示应用名（内置 applabel.dex 读取），搜索同时匹配应用名与包名"
+ui_print "  · 首屏优化：移除动态光斑、模糊光晕、滚动渐显与透明入场等待重特效，打开 WebUI"
+ui_print "    不再先黑屏卡顿再出画面，保留暗色科技风与开关/弹窗/波纹等交互动画"
+ui_print "  · 定时卡片：当前命中的时段高亮，并显示「生效中 / 等待息屏 / 即将生效 / 今日跳过」"
+ui_print "  · 运行日志：新增 全部 / 异常 / 漂移修复 / 定时 / 档位 筛选，尾部 200 行"
+ui_print "  · 省电累计：超过 24 小时改用「天」显示；新增「重置省电统计」按钮（两次确认）"
+ui_print "  · 高级设置：新增「日志保留行数」（10–5000，默认 500）"
 ui_print " "
 ui_print "  修复"
-ui_print "  · 修复上限已等于 ROM 下限时误报 cpu:limit 持续漂移循环"
-ui_print "  · 修复一加 7 Pro / Ace 3 Pro 上屏幕状态恒反的问题（改用系统唤醒状态）"
+ui_print "  · 修复 WebUI 定时状态读不到服务端息屏摘要，导致「即将生效/生效中」判断不准"
 ui_print " "
 ui_print "  默认配置"
-ui_print "  · 基础参数继续沿用一加 7 Pro 在用设置；定时各时段默认关闭，按需开启"
+ui_print "  · 与 v2.8.5 一致：沿用一加 7 Pro 在用设置；定时各时段默认关闭，按需开启"
 ui_print " "
 ui_print "  保留"
 ui_print "  · 冲突模块检测：音量上键一键标记删除高风险模块；默认配置可选"
 ui_print "  · 安装向导：音量下键打开酷安主页，音量上键跳转 QQ 群 ${QQ_GROUP}"
 ui_print "  · Uperf 等外部调度器识别、KGSL 双节点同写同锁、GPU 快速护栏、按原值还原"
 ui_print " "
-ui_print "  自检：模块 88 项 / UI 230 项通过"
+ui_print "  自检：模块 100 项 / UI 322 项通过"
 ui_print "  --------------------------------"
 ui_print "  作者主页：coolapk.com/u/1361950"
 ui_print "  反馈群：QQ ${QQ_GROUP}"
@@ -241,6 +246,21 @@ migrate_keys() {
       echo 'sched3_end=19:00'
       echo 'sched3_level=balanced'
     } >> "$CF"
+  fi
+  if ! grep -q '^sched_days=' "$CF" 2>/dev/null; then
+    echo 'sched_days=127' >> "$CF"
+  fi
+  if ! grep -q '^sched2_days=' "$CF" 2>/dev/null; then
+    echo 'sched2_days=127' >> "$CF"
+  fi
+  if ! grep -q '^sched3_days=' "$CF" 2>/dev/null; then
+    echo 'sched3_days=127' >> "$CF"
+  fi
+  if ! grep -q '^sched_skip_holidays=' "$CF" 2>/dev/null; then
+    echo 'sched_skip_holidays=0' >> "$CF"
+  fi
+  if ! grep -q '^sched_holidays=' "$CF" 2>/dev/null; then
+    echo 'sched_holidays=2027-01-01~2027-01-03,2027-02-05~2027-02-13,2027-04-03~2027-04-05,2027-05-01~2027-05-05,2027-06-09,2027-09-15,2027-10-01~2027-10-07' >> "$CF"
   fi
 }
 

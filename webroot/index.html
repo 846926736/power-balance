@@ -7,191 +7,232 @@
 <title>续航天平 · 控制台</title>
 <style>
   :root{
-    --bg:#06080b;
-    --bg2:#0a0e13;
-    --panel:rgba(18,24,31,.86);
-    --panel2:rgba(255,255,255,.045);
-    --line:rgba(255,255,255,.075);
-    --line2:rgba(255,255,255,.12);
-    --text:#eef3f8;
-    --muted:#8e9bab;
-    --dim:#5f6c7c;
-    --accent:#5eead4;
-    --accent2:#38bdf8;
-    --accent-soft:rgba(94,234,212,.12);
-    --gold:#e7c583;
-    --danger:#fb7185;
-    --radius:22px;
+    --bg:#04050d;
+    --bg2:#0a0d1c;
+    --panel:rgba(16,20,42,.82);
+    --panel2:rgba(255,255,255,.05);
+    --line:rgba(255,255,255,.085);
+    --line2:rgba(255,255,255,.14);
+    --text:#eef2ff;
+    --muted:#909dc2;
+    --dim:#5d6a92;
+    --accent:#3be8ff;
+    --accent2:#8b6cff;
+    --accent3:#ff5fd2;
+    --accent-soft:rgba(59,232,255,.14);
+    --gold:#f3c66c;
+    --danger:#ff5f7e;
+    --radius:24px;
+    --grad:linear-gradient(120deg,#3be8ff,#8b6cff 52%,#ff5fd2);
+    --ease:cubic-bezier(.22,.8,.24,1);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   html,body{min-height:100%;}
+  html{background:var(--bg);}
   body{
-    margin:0;background:var(--bg);color:var(--text);
+    margin:0;color:var(--text);
+    /* 首屏性能：用一张静态渐变底图代替原来 3 个 70vmax 动态光斑 + 混合模式 + 遮罩网格，
+       不再需要大图层合成与每帧重绘，低端机打开 WebUI 也不再先黑屏再淡入。 */
+    background:
+      radial-gradient(860px 520px at 90% -8%,rgba(139,108,255,.20),transparent 62%),
+      radial-gradient(760px 500px at -8% 6%,rgba(59,232,255,.15),transparent 60%),
+      radial-gradient(820px 540px at 50% 108%,rgba(255,95,210,.10),transparent 62%),
+      #04050d;
+    background-repeat:no-repeat;
     font:15px/1.6 -apple-system,"SF Pro Display","HarmonyOS Sans SC","MiSans","PingFang SC","Noto Sans CJK SC",sans-serif;
     letter-spacing:.01em;
     overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
   }
-  body::before{
-    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-    background:
-      radial-gradient(820px 540px at 90% -10%, rgba(56,189,248,.13), transparent 62%),
-      radial-gradient(760px 500px at -12% 16%, rgba(94,234,212,.11), transparent 60%),
-      radial-gradient(620px 460px at 50% 112%, rgba(231,197,131,.055), transparent 62%),
-      linear-gradient(180deg,#06080b 0%,#070a0e 48%,#06080b 100%);
-  }
-  .wrap{max-width:600px;margin:0 auto;padding:20px 16px 40px;padding:20px 16px calc(40px + env(safe-area-inset-bottom));}
+  .wrap{position:relative;max-width:600px;margin:0 auto;padding:20px 16px 40px;padding:20px 16px calc(40px + env(safe-area-inset-bottom));}
 
   /* ---------- 顶部品牌 ---------- */
   .topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:2px 0 6px;}
   .brand{display:flex;align-items:center;gap:12px;min-width:0;}
   .logo{
-    width:44px;height:44px;flex:none;border-radius:15px;display:grid;place-items:center;
-    background:linear-gradient(135deg,rgba(94,234,212,.17),rgba(56,189,248,.07));
-    border:1px solid rgba(94,234,212,.3);
-    box-shadow:0 0 28px rgba(94,234,212,.12),inset 0 1px 0 rgba(255,255,255,.08);
+    position:relative;width:46px;height:46px;flex:none;border-radius:16px;display:grid;place-items:center;
+    background:linear-gradient(140deg,rgba(59,232,255,.2),rgba(139,108,255,.12) 55%,rgba(255,95,210,.12));
+    border:1px solid rgba(110,235,255,.35);
+    box-shadow:0 0 30px rgba(59,232,255,.22),inset 0 1px 0 rgba(255,255,255,.14);
   }
-  .logo svg{width:22px;height:22px;display:block;}
-  .brand-title{font-size:19px;font-weight:650;letter-spacing:.02em;line-height:1.25;}
-  .brand-en{font-size:9.5px;letter-spacing:.18em;color:var(--dim);font-weight:600;margin-left:4px;vertical-align:2px;}
+  .logo::after{
+    content:"";position:absolute;inset:-1px;border-radius:17px;padding:1px;pointer-events:none;
+    background:linear-gradient(140deg,rgba(59,232,255,.8),rgba(139,108,255,.1) 45%,rgba(255,95,210,.7));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;opacity:.7;
+  }
+  .logo svg{width:23px;height:23px;display:block;filter:drop-shadow(0 0 5px rgba(59,232,255,.55));}
+  .brand-title{font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1.25;}
+  .brand-en{font-size:9.5px;letter-spacing:.2em;color:var(--dim);font-weight:650;margin-left:5px;vertical-align:2px;}
   .brand-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.45;}
-  .brand-author{margin-top:2px;font-size:10px;color:#8b98a8;letter-spacing:.05em;}
-  .brand-author b{color:#c8d4e2;font-weight:550;}
+  .brand-author{margin-top:2px;font-size:10px;color:#8593b8;letter-spacing:.05em;}
+  .brand-author b{color:#c8d4f2;font-weight:550;}
   .ver-pill{
-    flex:none;display:inline-flex;align-items:center;gap:6px;
-    font-size:11px;color:#bff7ee;background:rgba(94,234,212,.08);
-    border:1px solid rgba(94,234,212,.24);border-radius:999px;padding:5px 10px;
+    position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;
+    font-size:11px;color:#d5f7ff;background:linear-gradient(135deg,rgba(59,232,255,.12),rgba(139,108,255,.12));
+    border:1px solid rgba(110,235,255,.32);border-radius:999px;padding:5px 11px;
     font-variant-numeric:tabular-nums;letter-spacing:.04em;
+    box-shadow:0 0 18px -6px rgba(59,232,255,.45),inset 0 1px 0 rgba(255,255,255,.1);
   }
   .ver-pill i{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
   .ro{
     display:none;margin:12px 0 0;padding:11px 13px;border-radius:14px;
-    background:rgba(231,197,131,.07);border:1px solid rgba(231,197,131,.28);
-    color:#f0d9a9;font-size:12px;line-height:1.55;
+    background:rgba(243,198,108,.08);border:1px solid rgba(243,198,108,.3);
+    color:#f6dfae;font-size:12px;line-height:1.55;
   }
 
-  /* ---------- 卡片 ---------- */
+  /* ---------- 卡片：玻璃 + 渐变描边 + 顶边流光 ---------- */
   .card{
     position:relative;overflow:hidden;
-    background:linear-gradient(180deg,var(--panel),rgba(10,14,19,.9));
-    border:1px solid var(--line);border-radius:var(--radius);
-    box-shadow:0 26px 52px -34px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.045);
-    padding:18px;margin-top:14px;
+    padding:18px;margin-top:16px;
+    border-radius:var(--radius);
+    border:1px solid transparent;
+    background:
+      linear-gradient(180deg,rgba(19,24,48,.86),rgba(8,10,23,.9)) padding-box,
+      linear-gradient(140deg,rgba(59,232,255,.42),rgba(255,255,255,.06) 30%,rgba(255,255,255,.045) 64%,rgba(255,95,210,.34)) border-box;
+    box-shadow:0 22px 44px -32px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.06);
   }
   .card::after{
-    content:"";position:absolute;inset:0 22px auto;height:1px;
-    background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent);
-    pointer-events:none;
+    content:"";position:absolute;top:0;left:24px;right:24px;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(190,240,255,.5),transparent);
+    pointer-events:none;opacity:.8;
   }
-  .section-head{display:flex;align-items:center;gap:11px;margin-bottom:4px;}
+  .section-head{display:flex;align-items:center;gap:11px;margin-bottom:4px;position:relative;z-index:1;}
   .s-icon{
-    width:34px;height:34px;flex:none;border-radius:11px;display:grid;place-items:center;
-    background:var(--panel2);border:1px solid var(--line);
+    position:relative;width:36px;height:36px;flex:none;border-radius:12px;display:grid;place-items:center;
+    color:var(--accent);
+    background:linear-gradient(140deg,rgba(59,232,255,.18),rgba(139,108,255,.16));
+    border:1px solid rgba(110,235,255,.26);
+    box-shadow:0 0 20px -6px rgba(59,232,255,.55),inset 0 1px 0 rgba(255,255,255,.14);
   }
-  .s-icon svg{width:17px;height:17px;display:block;stroke:var(--accent);opacity:.9;}
-  .section-head h2{font-size:14.5px;font-weight:650;margin:0;letter-spacing:.02em;}
+  .s-icon svg{width:17px;height:17px;display:block;stroke:currentColor;opacity:.95;filter:drop-shadow(0 0 5px rgba(59,232,255,.5));}
+  .section-head h2{font-size:14.5px;font-weight:680;margin:0;letter-spacing:.02em;}
   .section-head p{font-size:11.5px;color:var(--dim);margin:2px 0 0;line-height:1.35;}
 
   /* ---------- Hero ---------- */
-  .hero{padding:18px 18px 16px;}
-  .hero::before{
-    content:"";position:absolute;width:280px;height:280px;right:-90px;top:-150px;
-    background:radial-gradient(circle,rgba(94,234,212,.16),transparent 66%);
-    pointer-events:none;
+  .hero{
+    padding:19px 18px 17px;
+    background:
+      radial-gradient(130% 95% at 100% 0%,rgba(139,108,255,.26) 0%,rgba(139,108,255,0) 56%) padding-box,
+      radial-gradient(120% 100% at 0% 100%,rgba(59,232,255,.16) 0%,rgba(59,232,255,0) 55%) padding-box,
+      linear-gradient(165deg,rgba(22,27,58,.94),rgba(7,9,22,.96)) padding-box,
+      linear-gradient(135deg,rgba(59,232,255,.82),rgba(139,108,255,.4) 34%,rgba(255,255,255,.07) 62%,rgba(255,95,210,.62)) border-box;
+    box-shadow:0 26px 52px -34px rgba(0,0,0,.95),0 0 42px -28px rgba(59,232,255,.34),inset 0 1px 0 rgba(255,255,255,.09);
   }
-  .hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px;position:relative;}
-  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:.16em;color:var(--muted);font-weight:600;}
-  .status-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none;}
-  .status-dot[data-active="1"]{background:var(--accent);box-shadow:0 0 12px var(--accent);animation:pulse 2.4s ease-in-out infinite;}
+  .hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px;position:relative;z-index:1;}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:.18em;color:#9fb0d8;font-weight:650;}
+  .status-dot{position:relative;width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none;}
+  .status-dot[data-active="1"]{background:var(--accent);box-shadow:0 0 12px var(--accent);}
+  .status-dot[data-active="1"]::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--accent);animation:ping 2.2s cubic-bezier(0,0,.2,1) infinite;pointer-events:none;}
   .policy-chip{
-    font-size:10.5px;color:#c9d6e6;background:rgba(255,255,255,.05);
-    border:1px solid var(--line);border-radius:999px;padding:4px 9px;white-space:nowrap;
+    font-size:10.5px;color:#d6e4ff;background:rgba(255,255,255,.06);
+    border:1px solid var(--line2);border-radius:999px;padding:4px 10px;white-space:nowrap;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
   }
   .hero-state{
-    position:relative;margin:9px 0 15px;font-size:23px;line-height:1.35;font-weight:650;
-    letter-spacing:.005em;
-    background:linear-gradient(100deg,#d8fff8,#8ff5e4 48%,#7ed3ff);
-    -webkit-background-clip:text;background-clip:text;color:transparent;
+    position:relative;z-index:1;margin:10px 0 16px;font-size:24px;line-height:1.32;font-weight:720;
+    letter-spacing:.008em;
+    background:linear-gradient(90deg,#a6f6ff 0%,#c9b8ff 36%,#ffb3ee 68%,#a6f6ff 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
   }
-  .hero-state.stateOff{background:none;color:var(--muted);-webkit-text-fill-color:var(--muted);font-weight:500;}
-  .hero-state.err{background:none;color:var(--danger);-webkit-text-fill-color:var(--danger);font-weight:500;}
-  .hero-main{display:grid;grid-template-columns:126px minmax(0,1fr);gap:20px;align-items:center;position:relative;}
-  .gauge{position:relative;width:126px;height:126px;margin:0 auto;}
-  .gauge svg{width:126px;height:126px;display:block;}
-  .ring-track{fill:none;stroke:rgba(255,255,255,.075);stroke-width:5.5;}
+  .hero-state.stateOff{background:none;animation:none;color:var(--muted);-webkit-text-fill-color:var(--muted);font-weight:520;}
+  .hero-state.err{background:none;animation:none;color:var(--danger);-webkit-text-fill-color:var(--danger);font-weight:520;}
+  .hero-main{display:grid;grid-template-columns:134px minmax(0,1fr);gap:18px;align-items:center;position:relative;z-index:1;}
+  .gauge{position:relative;width:134px;height:134px;margin:0 auto;display:grid;place-items:center;}
+  .gauge::before{
+    content:"";position:absolute;inset:6px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(59,232,255,.3) 0%,rgba(139,108,255,.14) 46%,rgba(59,232,255,0) 70%);
+  }
+  .gauge::after{
+    content:"";position:absolute;inset:14px;border-radius:50%;pointer-events:none;
+    box-shadow:inset 0 0 22px rgba(4,8,22,.85);
+  }
+  .gauge svg{position:relative;width:134px;height:134px;display:block;overflow:visible;}
+  .ring-track{fill:none;stroke:rgba(255,255,255,.08);stroke-width:5.5;}
+  .ring-orbit{
+    fill:none;stroke:rgba(139,108,255,.55);stroke-width:1.1;stroke-linecap:round;stroke-dasharray:1.5 7;
+    transform-origin:60px 60px;
+  }
   #battRing{
-    fill:none;stroke:url(#ringGrad);stroke-width:5.5;stroke-linecap:round;
+    fill:none;stroke:url(#ringGrad);stroke-width:6.2;stroke-linecap:round;
     stroke-dasharray:289;stroke-dashoffset:289;
-    transition:stroke-dashoffset .65s cubic-bezier(.22,.7,.25,1),stroke .3s;
+    transition:stroke-dashoffset .9s cubic-bezier(.22,.8,.24,1),stroke .3s;
     transform:rotate(-90deg);transform-origin:60px 60px;
+    filter:drop-shadow(0 0 5px rgba(59,232,255,.6));
   }
-  #battRing[data-low="1"]{stroke:var(--gold);}
-  .gauge-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;}
-  .gauge-center span{font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
-  .gauge-center small{font-size:9.5px;letter-spacing:.18em;color:var(--dim);font-weight:600;}
+  #battRing[data-low="1"]{stroke:var(--gold);filter:drop-shadow(0 0 6px rgba(243,198,108,.65));}
+  .gauge-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;z-index:1;}
+  .gauge-center span{
+    font-size:31px;line-height:1.1;font-weight:760;letter-spacing:-.02em;font-variant-numeric:tabular-nums;
+    background:linear-gradient(180deg,#ffffff,#b9ecff 60%,#9ab6ff);
+    -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+  }
+  .gauge-center small{font-size:9.5px;letter-spacing:.2em;color:#7f90ba;font-weight:650;}
   .hero-side{display:flex;flex-direction:column;gap:1px;min-width:0;}
-  .metric{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.05);min-width:0;}
+  .metric{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:4.5px 0;border-bottom:1px solid rgba(255,255,255,.055);min-width:0;}
   .metric:last-child{border-bottom:0;}
-  .metric-label{display:block;font-size:9.5px;letter-spacing:.12em;color:var(--dim);font-weight:600;margin:0;flex:none;}
-  .metric-value{display:block;font-size:12.5px;color:#dbe5f0;font-weight:550;line-height:1.45;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
-  .device-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;}
+  .metric-label{display:block;font-size:9.5px;letter-spacing:.13em;color:#7f8fb8;font-weight:650;margin:0;flex:none;}
+  .metric-value{display:block;font-size:12.5px;color:#e0e9ff;font-weight:560;line-height:1.45;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+  .device-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:13px;position:relative;z-index:1;}
   .device-chip{
     display:inline-flex;align-items:baseline;gap:6px;min-width:0;max-width:100%;
-    padding:5px 9px;border-radius:8px;
-    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);
-    font-size:10px;color:#a7b8ca;
+    padding:5px 9px;border-radius:9px;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+    font-size:10px;color:#9fb0d4;
   }
   .device-chip span{flex:none;letter-spacing:.06em;}
   .device-chip b{
-    font-size:11.5px;color:#dce8f4;font-weight:600;
+    font-size:11.5px;color:#e2ecfb;font-weight:600;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;
   }
   .decision{
-    margin-top:16px;padding:11px 13px;border-radius:14px;
-    background:rgba(255,255,255,.035);border:1px solid var(--line);
+    position:relative;z-index:1;margin-top:16px;padding:11px 13px;border-radius:15px;
+    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));
+    border:1px solid var(--line);
   }
-  .decision-label{font-size:9.5px;letter-spacing:.14em;color:var(--dim);font-weight:600;margin-bottom:3px;}
-  .decision-text{font-size:12px;color:#b7c4d3;line-height:1.55;overflow-wrap:anywhere;}
+  .decision-label{font-size:9.5px;letter-spacing:.15em;color:#7c8cb6;font-weight:650;margin-bottom:3px;}
+  .decision-text{font-size:12px;color:#bcc9e4;line-height:1.55;overflow-wrap:anywhere;}
 
   /* ---------- 运行健康 ---------- */
   .health-card{padding:16px 18px 15px;}
   .health-badge{
     flex:none;display:inline-flex;align-items:center;gap:5px;
-    font-size:10px;font-weight:650;letter-spacing:.05em;
-    border-radius:999px;padding:4px 9px;border:1px solid var(--line);
-    color:#b8f5e8;background:rgba(94,234,212,.08);
-    border-color:rgba(94,234,212,.25);
+    font-size:10px;font-weight:680;letter-spacing:.05em;
+    border-radius:999px;padding:4px 9px;border:1px solid rgba(59,232,255,.3);
+    color:#c2f6ff;background:rgba(59,232,255,.09);
   }
-  .health-badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor;}
-  .health-badge[data-state="limited"]{color:#f0d49a;background:rgba(231,197,131,.08);border-color:rgba(231,197,131,.26);}
-  .health-badge[data-state="guarded"]{color:#93d7ff;background:rgba(56,189,248,.09);border-color:rgba(56,189,248,.26);}
-  .health-badge[data-state="gov"]{color:#d3c4ff;background:rgba(167,139,250,.1);border-color:rgba(167,139,250,.26);}
-  .health-badge[data-state="mixed"]{color:#f3b9c8;background:rgba(251,113,133,.08);border-color:rgba(251,113,133,.24);}
-  .health-badge[data-state="external"]{color:#a5e8ff;background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.28);}
+  .health-badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;}
+  .health-badge[data-state="limited"]{color:#f6d99e;background:rgba(243,198,108,.09);border-color:rgba(243,198,108,.3);}
+  .health-badge[data-state="guarded"]{color:#9fdcff;background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.3);}
+  .health-badge[data-state="gov"]{color:#d8c8ff;background:rgba(139,108,255,.13);border-color:rgba(139,108,255,.34);}
+  .health-badge[data-state="mixed"]{color:#ffb9ca;background:rgba(255,95,126,.09);border-color:rgba(255,95,126,.28);}
+  .health-badge[data-state="external"]{color:#a5e8ff;background:rgba(56,189,248,.11);border-color:rgba(56,189,248,.32);}
   .health-badge[data-state="unknown"]{color:var(--muted);background:rgba(255,255,255,.04);border-color:var(--line);}
   .health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px;}
   .health-item{
-    padding:9px 10px;border-radius:11px;min-width:0;
-    background:rgba(5,9,13,.46);border:1px solid rgba(255,255,255,.06);
+    position:relative;overflow:hidden;padding:9px 10px;border-radius:12px;min-width:0;
+    background:linear-gradient(180deg,rgba(6,9,22,.62),rgba(6,9,22,.4));border:1px solid rgba(255,255,255,.07);
   }
-  .health-item span{display:block;font-size:9px;letter-spacing:.1em;color:var(--dim);font-weight:600;white-space:nowrap;}
-  .health-item b{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:#dce8f4;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .health-item::after{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:linear-gradient(180deg,var(--accent),var(--accent2));opacity:.55;}
+  .health-item span{display:block;font-size:9px;letter-spacing:.11em;color:#7e8db6;font-weight:650;white-space:nowrap;padding-left:2px;}
+  .health-item b{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:#e3ecfb;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:2px;}
   .health-detail{
-    margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.055);
-    font-size:11px;line-height:1.55;color:#93a4b7;overflow-wrap:anywhere;
+    margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.065);
+    font-size:11px;line-height:1.55;color:#93a3c2;overflow-wrap:anywhere;
   }
-  .health-detail b{color:#c8d8e8;font-weight:600;}
+  .health-detail b{color:#cfdcf3;font-weight:620;}
 
   /* ---------- 频率视图 ---------- */
   .data-block{
-    margin-top:11px;padding:12px 13px;border-radius:15px;
-    background:rgba(5,9,13,.5);border:1px solid var(--line);
+    position:relative;margin-top:11px;padding:12px 13px;border-radius:16px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(4,7,18,.66),rgba(4,7,18,.46));border:1px solid var(--line);
   }
-  .data-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:600;}
-  .data-head .tag{font-size:9.5px;color:var(--dim);letter-spacing:.04em;font-weight:500;}
-  .data-head .tag.on{color:rgba(94,234,212,.82);}
+  .data-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:10px;letter-spacing:.13em;color:#93a2c6;font-weight:650;}
+  .data-head .tag{font-size:9.5px;color:var(--dim);letter-spacing:.04em;font-weight:520;}
+  .data-head .tag.on{color:rgba(59,232,255,.9);text-shadow:0 0 10px rgba(59,232,255,.35);}
   .data-body{
     margin-top:6px;font:11.5px/1.75 ui-monospace,"SFMono-Regular","Roboto Mono","Noto Sans Mono",monospace;
-    color:#c5d3e2;white-space:pre-wrap;overflow-wrap:anywhere;
+    color:#c9d7ee;white-space:pre-wrap;overflow-wrap:anywhere;
   }
 
   /* ---------- 设置区 ---------- */
@@ -202,7 +243,7 @@
   .setting:first-of-type{border-top:0;padding-top:6px;}
   .setting.stack{display:block;}
   .setting-text{min-width:0;flex:1;}
-  .setting-name{font-size:14px;font-weight:550;line-height:1.4;}
+  .setting-name{font-size:14px;font-weight:580;line-height:1.4;color:#f0f4ff;}
   .setting-desc{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:3px;max-width:430px;}
   .setting-control{flex:none;display:flex;align-items:center;gap:9px;}
 
@@ -210,33 +251,40 @@
   .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:2;cursor:pointer;}
   .slider{
     position:absolute;inset:0;border-radius:999px;background:rgba(255,255,255,.06);
-    border:1px solid var(--line);transition:background .22s,border-color .22s,box-shadow .22s;
+    border:1px solid rgba(255,255,255,.11);box-shadow:inset 0 2px 6px rgba(0,0,0,.45);
+    transition:background .25s,border-color .25s,box-shadow .25s;
   }
   .slider::after{
     content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;
-    background:#7f8b9a;box-shadow:0 2px 7px rgba(0,0,0,.45);
-    transition:left .22s cubic-bezier(.22,.7,.25,1),background .22s,box-shadow .22s;
+    background:radial-gradient(circle at 35% 30%,#fff,#a9b7d2 72%);
+    box-shadow:0 2px 8px rgba(0,0,0,.6);
+    transition:left .34s cubic-bezier(.34,1.56,.64,1),background .25s,box-shadow .25s;
   }
   .switch input:checked + .slider{
-    background:linear-gradient(120deg,rgba(94,234,212,.9),rgba(56,189,248,.85));
-    border-color:rgba(94,234,212,.65);box-shadow:0 0 18px rgba(94,234,212,.18);
+    background:linear-gradient(120deg,#22d3ee,#8b6cff);
+    border-color:rgba(140,235,255,.85);
+    box-shadow:0 0 22px rgba(59,232,255,.4),0 0 30px -8px rgba(139,108,255,.65),inset 0 0 12px rgba(255,255,255,.16);
   }
-  .switch input:checked + .slider::after{left:22px;background:#06120f;box-shadow:0 0 0 3px rgba(4,17,14,.18);}
+  .switch input:checked + .slider::after{
+    left:22px;background:linear-gradient(180deg,#ffffff,#dcf7ff);
+    box-shadow:0 0 0 4px rgba(59,232,255,.22),0 0 14px rgba(59,232,255,.8);
+  }
 
   .seg{
     display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;
-    background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;
+    background:rgba(5,8,19,.6);border:1px solid var(--line);border-radius:14px;
   }
   .seg button{
-    appearance:none;border:0;background:transparent;color:var(--muted);
-    padding:7px 9px;border-radius:9px;font-size:12px;font-family:inherit;
-    cursor:pointer;white-space:nowrap;transition:background .18s,color .18s,box-shadow .18s;
+    position:relative;overflow:hidden;appearance:none;border:0;background:transparent;color:var(--muted);
+    padding:7px 9px;border-radius:11px;font-size:12px;font-family:inherit;
+    cursor:pointer;white-space:nowrap;transition:background .2s,color .2s,box-shadow .2s;
   }
-  .seg button:active{transform:scale(.98);}
+  .seg button:active{transform:scale(.97);}
   .seg button.on{
-    color:#eafffb;font-weight:650;
-    background:linear-gradient(135deg,rgba(94,234,212,.22),rgba(56,189,248,.13));
-    box-shadow:inset 0 0 0 1px rgba(94,234,212,.28);
+    color:#03111c;font-weight:740;
+    background:linear-gradient(135deg,#6df0ff,#8b6cff);
+    box-shadow:0 5px 20px -6px rgba(59,232,255,.7),inset 0 1px 0 rgba(255,255,255,.4);
+    animation:segPop .34s cubic-bezier(.34,1.56,.64,1);
   }
 
   .range-box{display:flex;align-items:center;gap:9px;min-width:148px;}
@@ -246,50 +294,81 @@
   }
   input[type="range"]::-webkit-slider-runnable-track{
     height:6px;border-radius:999px;
-    background:linear-gradient(90deg,var(--accent) 0%,var(--accent2) var(--fill,50%),rgba(255,255,255,.085) var(--fill,50%));
+    background:linear-gradient(90deg,var(--accent) 0%,var(--accent2) var(--fill,50%),rgba(255,255,255,.09) var(--fill,50%));
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.4);
   }
   input[type="range"]::-webkit-slider-thumb{
     -webkit-appearance:none;appearance:none;width:19px;height:19px;margin-top:-6.5px;
-    border-radius:50%;background:linear-gradient(135deg,#d8fff8,#7ce8d6);
-    box-shadow:0 0 0 4px rgba(94,234,212,.13),0 4px 12px rgba(0,0,0,.45);
+    border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffff,#a9ecff 75%);
+    box-shadow:0 0 0 4px rgba(59,232,255,.16),0 0 14px rgba(59,232,255,.55),0 4px 12px rgba(0,0,0,.5);
+    transition:transform .16s var(--ease),box-shadow .16s;
   }
+  input[type="range"]:active::-webkit-slider-thumb{transform:scale(1.18);box-shadow:0 0 0 6px rgba(59,232,255,.2),0 0 20px rgba(59,232,255,.8),0 4px 12px rgba(0,0,0,.5);}
   .val{
-    min-width:46px;text-align:right;font-size:12px;font-weight:650;color:#c3f8ee;
+    min-width:46px;text-align:right;font-size:12px;font-weight:680;color:#b8f2ff;
     font-variant-numeric:tabular-nums;letter-spacing:.02em;
   }
 
   .time-box{display:flex;align-items:center;gap:8px;flex:none;}
   .time-box input[type="time"]{
-    width:104px;background:rgba(255,255,255,.04);border:1px solid var(--line);
+    width:104px;background:rgba(255,255,255,.045);border:1px solid var(--line);
     border-radius:11px;padding:8px 9px;color:var(--text);
     font:12.5px/1.3 inherit;outline:none;text-align:center;
     font-variant-numeric:tabular-nums;
     transition:border-color .18s,box-shadow .18s,background .18s;
   }
   .time-box input[type="time"]:focus{
-    border-color:rgba(94,234,212,.45);background:rgba(94,234,212,.045);
-    box-shadow:0 0 0 3px rgba(94,234,212,.08);
+    border-color:rgba(59,232,255,.55);background:rgba(59,232,255,.06);
+    box-shadow:0 0 0 3px rgba(59,232,255,.12);
   }
   .time-sep{color:var(--dim);font-size:12px;flex:none;}
   .sched-slot{
-    margin-top:12px;padding:11px 13px 8px;border:1px solid var(--line);
-    border-radius:15px;background:rgba(255,255,255,.022);
+    margin-top:12px;padding:12px 13px 8px;border:1px solid var(--line);
+    border-radius:18px;
+    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+    transition:border-color .35s,box-shadow .35s,background .35s;
   }
   .sched-slot-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--line);}
-  .sched-slot-name{font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px;}
+  .sched-slot-name{font-size:14px;font-weight:680;display:flex;align-items:center;gap:8px;}
   .sched-badge{
-    font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;
-    color:#9eeadf;background:rgba(94,234,212,.1);border:1px solid rgba(94,234,212,.24);
+    font-size:10.5px;font-weight:620;padding:2px 8px;border-radius:999px;
+    color:#a8f0ff;background:rgba(59,232,255,.1);border:1px solid rgba(59,232,255,.26);
   }
   .sched-slot-desc{font-size:11.5px;color:var(--muted);margin-top:3px;}
-  .sched-slot-body{transition:opacity .2s;}
-  .sched-slot-body.off{opacity:.5;}
+  .sched-slot-body{transition:opacity .25s;}
+  .sched-slot-body.off{opacity:.45;}
+  .sched-slot-body.off .seg button.on{background:rgba(160,180,225,.2);color:#b3c2e0;box-shadow:none;animation:none;}
   .sched-status{
-    margin-top:12px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.55;
-    background:rgba(94,234,212,.06);border:1px solid rgba(94,234,212,.2);color:#c7f6ee;
+    margin-top:12px;padding:10px 12px;border-radius:13px;font-size:12px;line-height:1.55;
+    background:linear-gradient(120deg,rgba(59,232,255,.09),rgba(139,108,255,.07));
+    border:1px solid rgba(59,232,255,.24);color:#cdf4ff;
   }
   .sched-status[data-on="0"]{background:rgba(255,255,255,.03);border-color:var(--line);color:var(--muted);}
   .sched-note{font-size:11px;color:var(--dim);line-height:1.55;margin-top:8px;}
+  /* 当前命中时段的实时高亮与状态徽标 */
+  .sched-slot.now{
+    border-color:rgba(59,232,255,.55);
+    background:linear-gradient(155deg,rgba(59,232,255,.13),rgba(139,108,255,.09) 55%,rgba(255,95,210,.06));
+    box-shadow:0 0 0 1px rgba(59,232,255,.14),0 20px 44px -26px rgba(59,232,255,.7);
+  }
+  .sched-slot.now .sched-slot-name > span:first-child{color:#d9fbff;text-shadow:0 0 12px rgba(59,232,255,.5);}
+  .sched-live{display:none;font-size:10.5px;font-weight:650;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.04);}
+  .sched-live.on{
+    display:inline-block;color:#03150f;border-color:transparent;
+    background:linear-gradient(135deg,#6ef7d6,#3be8ff);
+    box-shadow:0 0 16px rgba(59,232,255,.55);
+  }
+  .sched-live.wait{display:inline-block;color:#f8dca6;background:rgba(243,198,108,.1);border-color:rgba(243,198,108,.3);}
+  .num-box input[type="number"]{
+    width:96px;background:rgba(255,255,255,.045);border:1px solid var(--line);
+    border-radius:11px;padding:8px 9px;color:var(--text);
+    font:12.5px/1.3 inherit;outline:none;text-align:center;
+    font-variant-numeric:tabular-nums;transition:border-color .18s,box-shadow .18s,background .18s;
+  }
+  .num-box input[type="number"]:focus{
+    border-color:rgba(59,232,255,.55);background:rgba(59,232,255,.06);
+    box-shadow:0 0 0 3px rgba(59,232,255,.12);
+  }
   @media (max-width:520px){
     .setting .time-box{width:100%;margin-top:9px;}
     .setting .time-box input[type="time"]{flex:1;width:auto;min-width:0;}
@@ -297,102 +376,163 @@
 
   .field{width:100%;margin-top:10px;}
   .field input{
-    width:100%;background:rgba(255,255,255,.04);border:1px solid var(--line);
+    width:100%;background:rgba(255,255,255,.045);border:1px solid var(--line);
     border-radius:12px;padding:10px 12px;color:var(--text);
     font:12.5px/1.4 inherit;outline:none;transition:border-color .18s,box-shadow .18s,background .18s;
   }
   .field input::placeholder{color:var(--dim);}
   .field input:focus{
-    border-color:rgba(94,234,212,.45);background:rgba(94,234,212,.045);
-    box-shadow:0 0 0 3px rgba(94,234,212,.08);
+    border-color:rgba(59,232,255,.55);background:rgba(59,232,255,.06);
+    box-shadow:0 0 0 3px rgba(59,232,255,.12);
   }
   .btn{
-    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.045);
-    color:var(--text);border-radius:12px;padding:10px 14px;font:12.5px/1.2 inherit;
-    font-weight:550;cursor:pointer;transition:background .18s,border-color .18s,transform .12s;
+    position:relative;overflow:hidden;
+    appearance:none;border:1px solid var(--line2);
+    background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.03));
+    color:var(--text);border-radius:13px;padding:10px 14px;font:12.5px/1.2 inherit;
+    font-weight:580;cursor:pointer;transition:background .2s,border-color .2s,transform .12s,box-shadow .2s;
   }
+  .btn::after{
+    content:"";position:absolute;top:0;left:-130%;width:60%;height:100%;pointer-events:none;
+    background:linear-gradient(100deg,transparent,rgba(255,255,255,.25),transparent);
+    transform:skewX(-18deg);transition:left .6s var(--ease);
+  }
+  .btn:hover::after,.btn:active::after{left:170%;}
+  .btn:hover{border-color:rgba(110,235,255,.4);box-shadow:0 0 22px -8px rgba(59,232,255,.5);}
   .btn:active{transform:scale(.985);}
-  .btn.ghost{width:100%;margin-top:11px;color:#cfe0ee;}
+  .btn.ghost{
+    width:100%;margin-top:11px;color:#d5e6fb;
+    background:linear-gradient(180deg,rgba(59,232,255,.08),rgba(139,108,255,.06));
+    border-color:rgba(110,235,255,.24);
+  }
   .btn.small{padding:8px 12px;font-size:11.5px;white-space:nowrap;}
   .btn:disabled{opacity:.45;pointer-events:none;}
 
   .picker{display:none;margin-top:9px;}
   .app-list{
-    max-height:224px;overflow:auto;border:1px solid var(--line);border-radius:12px;
-    background:rgba(5,9,13,.4);overscroll-behavior:contain;
+    max-height:224px;overflow:auto;border:1px solid var(--line);border-radius:13px;
+    background:rgba(4,7,18,.5);overscroll-behavior:contain;
   }
   .app-item{
+    display:flex;flex-direction:column;gap:1px;
     padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.055);
-    font:12px/1.4 ui-monospace,"Roboto Mono",monospace;color:#c7d5e4;cursor:pointer;
+    color:#dbe7fb;cursor:pointer;transition:background .15s,color .15s;
   }
+  .app-item .app-name{font-size:12.5px;font-weight:600;line-height:1.35;word-break:break-all;}
+  .app-item .app-pkg{font:10.5px/1.35 ui-monospace,"Roboto Mono",monospace;color:var(--dim);word-break:break-all;}
   .app-item:last-child{border-bottom:0;}
-  .app-item:active{background:rgba(94,234,212,.09);}
+  .app-item:active,.app-item:hover{background:rgba(59,232,255,.1);color:#eafcff;}
+  .wd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+  .wd-chip,.wd-preset{
+    appearance:none;-webkit-appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.045);
+    color:var(--muted);border-radius:9px;padding:5px 0;min-width:34px;font:12px/1.2 inherit;cursor:pointer;
+    transition:background .18s,border-color .18s,color .18s,box-shadow .18s;
+  }
+  .wd-chip{flex:1 1 calc((100% - 36px) / 7);min-width:32px;}
+  .wd-chip.on{
+    color:#eafcff;border-color:rgba(59,232,255,.55);
+    background:linear-gradient(135deg,rgba(59,232,255,.22),rgba(139,108,255,.18));
+    box-shadow:0 0 12px -4px rgba(59,232,255,.55);
+  }
+  .wd-preset{min-width:auto;padding:4px 9px;font-size:11px;border-radius:999px;}
+  .wd-preset:active{background:rgba(59,232,255,.14);color:#eafcff;}
   .app-empty{padding:10px 12px;font-size:11.5px;color:var(--dim);}
 
-  /* ---------- 日志 ---------- */
+  /* ---------- 日志终端 ---------- */
   pre#log{
-    margin:12px 0 0;padding:12px 13px;max-height:320px;overflow:auto;
-    background:rgba(4,7,10,.66);border:1px solid var(--line);border-radius:14px;
-    font:11px/1.65 ui-monospace,"SFMono-Regular","Roboto Mono","Noto Sans Mono",monospace;
-    color:#aebdcc;white-space:pre-wrap;word-break:break-all;overscroll-behavior:contain;
+    margin:12px 0 0;padding:13px 14px;max-height:340px;overflow:auto;
+    background:
+      radial-gradient(120% 70% at 50% 0%,rgba(59,232,255,.07),transparent 58%),
+      rgba(3,5,13,.84);
+    border:1px solid rgba(59,232,255,.16);border-radius:16px;
+    font:11px/1.7 ui-monospace,"SFMono-Regular","Roboto Mono","Noto Sans Mono",monospace;
+    color:#a9bbd9;white-space:pre-wrap;word-break:break-all;overscroll-behavior:contain;
+    box-shadow:inset 0 0 44px rgba(0,0,0,.6);
+    scrollbar-width:thin;scrollbar-color:rgba(59,232,255,.35) transparent;
   }
+  pre#log::-webkit-scrollbar{width:6px;height:6px;}
+  pre#log::-webkit-scrollbar-thumb{background:linear-gradient(180deg,rgba(59,232,255,.5),rgba(139,108,255,.5));border-radius:999px;}
+  pre#log::-webkit-scrollbar-track{background:transparent;}
   .log-actions{display:flex;gap:6px;flex:none;}
-  pre#log::selection{background:rgba(94,234,212,.22);}
+  .log-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;}
+  .log-filter .chip{
+    position:relative;overflow:hidden;appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);
+    color:var(--muted);border-radius:999px;padding:5px 11px;font:11px/1.2 inherit;
+    font-weight:580;cursor:pointer;transition:background .2s,border-color .2s,color .2s,box-shadow .2s;
+  }
+  .log-filter .chip:hover{color:#dff6ff;border-color:rgba(110,235,255,.35);}
+  .log-filter .chip.on{
+    color:#03111c;background:linear-gradient(135deg,#6df0ff,#8b6cff);border-color:transparent;font-weight:740;
+    box-shadow:0 4px 16px -4px rgba(59,232,255,.6);
+  }
+  .log-count{margin-left:auto;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;}
+  pre#log::selection{background:rgba(59,232,255,.26);}
 
   footer{
     text-align:center;font-size:10.5px;line-height:1.7;color:var(--dim);
-    margin-top:22px;padding-top:16px;border-top:1px solid rgba(255,255,255,.05);
+    margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.06);
   }
   .author-btn{
+    position:relative;overflow:hidden;
     display:inline-flex;align-items:center;justify-content:center;gap:6px;
     margin:10px 0 7px;padding:8px 16px;border-radius:999px;
-    border:1px solid rgba(94,234,212,.32);background:rgba(94,234,212,.07);
-    color:#c9fff7;text-decoration:none;font-size:11.5px;font-weight:600;
+    border:1px solid rgba(110,235,255,.34);background:rgba(59,232,255,.07);
+    color:#ccf6ff;text-decoration:none;font-size:11.5px;font-weight:620;
     letter-spacing:.03em;-webkit-tap-highlight-color:transparent;
-    transition:background .18s,border-color .18s,transform .12s;
+    transition:background .2s,border-color .2s,transform .12s,box-shadow .2s;
   }
-  .author-btn:active{transform:scale(.97);background:rgba(94,234,212,.14);border-color:rgba(94,234,212,.5);}
+  .author-btn:active{transform:scale(.97);background:rgba(59,232,255,.15);border-color:rgba(110,235,255,.55);box-shadow:0 0 24px -6px rgba(59,232,255,.55);}
   .author-btn .arrow{color:var(--accent);font-size:12px;line-height:1;}
   .foot-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px 0 7px;}
   .foot-actions .author-btn{margin:0;}
+
+  /* ---------- 支持作者（金色） ---------- */
   .support-card{
     position:relative;
     display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
     padding:20px;
-    border-color:rgba(231,197,131,.32);
+    border:1px solid transparent;
     background:
-      radial-gradient(240px 160px at 100% 0%, rgba(231,197,131,.16), transparent 70%),
-      linear-gradient(135deg, rgba(231,197,131,.115), rgba(18,24,31,.92) 58%, rgba(94,234,212,.05));
-    box-shadow:0 26px 52px -34px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.06),0 0 0 1px rgba(231,197,131,.04);
+      radial-gradient(260px 170px at 100% 0%,rgba(243,198,108,.2),transparent 70%) padding-box,
+      linear-gradient(135deg,rgba(243,198,108,.14),rgba(16,20,42,.94) 58%,rgba(59,232,255,.06)) padding-box,
+      linear-gradient(135deg,rgba(243,198,108,.65),rgba(255,255,255,.08) 40%,rgba(243,198,108,.4)) border-box;
+    box-shadow:0 30px 60px -36px rgba(0,0,0,.95),0 0 46px -24px rgba(243,198,108,.45),inset 0 1px 0 rgba(255,255,255,.08);
   }
   .support-card::before{
-    content:"";position:absolute;width:180px;height:180px;right:-60px;top:-80px;border-radius:50%;
-    background:radial-gradient(circle,rgba(231,197,131,.18),transparent 66%);pointer-events:none;
+    content:"";position:absolute;width:200px;height:200px;right:-70px;top:-90px;border-radius:50%;
+    background:radial-gradient(circle,rgba(243,198,108,.22),transparent 66%);pointer-events:none;
   }
   .support-copy{flex:1;min-width:210px;position:relative;z-index:1;}
   .support-kicker{
     display:inline-flex;align-items:center;gap:6px;margin-bottom:5px;
-    font-size:10px;font-weight:650;letter-spacing:.13em;color:#e7c583;text-transform:uppercase;
+    font-size:10px;font-weight:680;letter-spacing:.14em;color:#f3c66c;text-transform:uppercase;
   }
-  .support-kicker .spark{font-size:12px;line-height:1;color:#f3d9a3;}
-  .support-title{font-size:18px;line-height:1.35;font-weight:700;letter-spacing:.01em;color:#fff2d8;}
-  .support-desc{font-size:12px;color:#aab6c4;line-height:1.65;margin-top:5px;max-width:360px;}
+  .support-kicker .spark{font-size:12px;line-height:1;color:#ffe0a6;display:inline-block;}
+  .support-title{font-size:18px;line-height:1.35;font-weight:740;letter-spacing:.01em;
+    background:linear-gradient(90deg,#fff3da,#ffd995 50%,#fff3da);
+    -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;}
+  .support-desc{font-size:12px;color:#aab6d0;line-height:1.65;margin-top:5px;max-width:360px;}
   .support-action{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:7px;margin-left:auto;flex:none;}
   .support-card .author-btn{margin:0;}
   .support-card .donate-btn{
-    margin:0;padding:11px 21px;font-size:13px;font-weight:700;
-    border:1px solid rgba(243,217,163,.7);
-    background:linear-gradient(135deg,#f6e2b7,#e7c583 58%,#d9ae63);
-    color:#24190a;
-    box-shadow:0 10px 24px -12px rgba(231,197,131,.65),inset 0 1px 0 rgba(255,255,255,.45);
+    margin:0;padding:11px 22px;font-size:13px;font-weight:740;overflow:hidden;
+    border:1px solid rgba(250,224,170,.78);
+    background:linear-gradient(135deg,#ffe9bd,#f3c66c 56%,#e0b25f);
+    color:#241705;
+    box-shadow:0 12px 26px -12px rgba(243,198,108,.7),inset 0 1px 0 rgba(255,255,255,.5);
+  }
+  .support-card .donate-btn::after{
+    content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;pointer-events:none;
+    background:linear-gradient(100deg,transparent,rgba(255,255,255,.75),transparent);
+    transform:skewX(-20deg);display:none;
   }
   .support-card .donate-btn:active{
     transform:scale(.97);
-    background:linear-gradient(135deg,#ffecc8,#e7c583 58%,#d9ae63);
-    border-color:#f6e2b7;
+    background:linear-gradient(135deg,#fff2d3,#f3c66c 56%,#e0b25f);
+    border-color:#ffe9bd;
   }
   .support-card .donate-btn .heart{color:#8a4f1f;}
-  .support-note{font-size:9.5px;color:#7f8c9c;letter-spacing:.04em;}
+  .support-note{font-size:9.5px;color:#8592b0;letter-spacing:.04em;}
   @media (max-width:520px){
     .support-card{align-items:stretch;}
     .support-copy{min-width:100%;}
@@ -401,75 +541,77 @@
   }
   .donate-btn{
     cursor:pointer;font-family:inherit;
-    border-color:rgba(231,197,131,.34);background:rgba(231,197,131,.08);color:#f3dfb8;
+    border-color:rgba(243,198,108,.36);background:rgba(243,198,108,.08);color:#f7e2bb;
   }
-  .donate-btn:active{background:rgba(231,197,131,.15);border-color:rgba(231,197,131,.55);}
+  .donate-btn:active{background:rgba(243,198,108,.15);border-color:rgba(243,198,108,.55);}
   .donate-btn .heart{color:var(--gold);font-size:13px;line-height:1;}
-  .github-btn{
-    border-color:rgba(125,211,252,.34);background:rgba(125,211,252,.075);color:#dff4ff;
-  }
+  .github-btn{border-color:rgba(125,211,252,.34);background:rgba(125,211,252,.075);color:#dff4ff;}
   .github-btn:active{transform:scale(.97);background:rgba(125,211,252,.14);border-color:rgba(125,211,252,.55);}
   .github-btn .arrow{color:#7dd3fc;font-size:12px;line-height:1;}
-  .quark-btn{
-    border-color:rgba(196,181,253,.34);background:rgba(196,181,253,.075);color:#f2edff;
-  }
+  .quark-btn{border-color:rgba(196,181,253,.34);background:rgba(196,181,253,.075);color:#f2edff;}
   .quark-btn:active{transform:scale(.97);background:rgba(196,181,253,.14);border-color:rgba(196,181,253,.55);}
   .quark-btn .arrow{color:#c4b5fd;font-size:12px;line-height:1;}
-  /* v2.8.1 QQ 反馈群 */
+
+  /* ---------- QQ 反馈群 ---------- */
   .qq-card{
     position:relative;overflow:hidden;
-    border-color:rgba(56,189,248,.25);
     background:
-      radial-gradient(220px 140px at 100% 0%, rgba(56,189,248,.14), transparent 70%),
-      linear-gradient(135deg, rgba(56,189,248,.075), rgba(18,24,31,.94) 60%, rgba(94,234,212,.04));
+      radial-gradient(240px 150px at 100% 0%,rgba(56,189,248,.2),transparent 70%) padding-box,
+      linear-gradient(135deg,rgba(59,232,255,.1),rgba(16,20,42,.94) 60%,rgba(139,108,255,.08)) padding-box,
+      linear-gradient(135deg,rgba(59,232,255,.55),rgba(255,255,255,.06) 42%,rgba(139,108,255,.45)) border-box;
+    border:1px solid transparent;
   }
-  .qq-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:11px;}
+  .qq-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:11px;position:relative;z-index:1;}
   .qq-copy{flex:1;min-width:150px;}
-  .qq-num{font-size:21px;line-height:1.25;font-weight:700;letter-spacing:.09em;color:#e8f8ff;font-variant-numeric:tabular-nums;}
-  .qq-hint{font-size:11px;line-height:1.6;color:#93a4b7;margin-top:3px;}
+  .qq-num{
+    font-size:22px;line-height:1.25;font-weight:760;letter-spacing:.1em;font-variant-numeric:tabular-nums;
+    background:linear-gradient(90deg,#c9f6ff,#9fd8ff 48%,#c9b8ff);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+  }
+  .qq-hint{font-size:11px;line-height:1.6;color:#93a4c4;margin-top:3px;}
   .qq-btn{
     cursor:pointer;font-family:inherit;flex:none;margin:0;
-    border-color:rgba(56,189,248,.42);
-    background:linear-gradient(135deg,rgba(56,189,248,.22),rgba(56,189,248,.09));
-    color:#e8f8ff;
-    box-shadow:0 10px 22px -14px rgba(56,189,248,.55),inset 0 1px 0 rgba(255,255,255,.12);
+    border-color:rgba(56,189,248,.48);
+    background:linear-gradient(135deg,rgba(59,232,255,.24),rgba(139,108,255,.16));
+    color:#e8f9ff;
+    box-shadow:0 12px 26px -14px rgba(59,232,255,.65),inset 0 1px 0 rgba(255,255,255,.16);
   }
-  .qq-btn:active{transform:scale(.97);background:rgba(56,189,248,.2);border-color:rgba(56,189,248,.6);}
+  .qq-btn:active{transform:scale(.97);background:rgba(59,232,255,.22);border-color:rgba(110,235,255,.7);box-shadow:0 0 26px -6px rgba(59,232,255,.6);}
   .qq-btn .arrow{color:#7dd3fc;font-size:12px;line-height:1;}
   @media (max-width:520px){
     .qq-row{align-items:stretch;}
     .qq-copy{min-width:100%;}
-    .qq-btn{width:100%;}
+    .qq-card .qq-btn{width:100%;}
   }
 
-  /* v2.8.2 冲突模块 */
+  /* ---------- 冲突模块 ---------- */
   .conflict-card{
-    border-color:rgba(251,113,133,.22);
+    border:1px solid transparent;
     background:
-      radial-gradient(240px 150px at 100% 0%, rgba(251,113,133,.1), transparent 70%),
-      linear-gradient(180deg,var(--panel),rgba(10,14,19,.9));
+      radial-gradient(260px 160px at 100% 0%,rgba(255,95,126,.16),transparent 70%) padding-box,
+      linear-gradient(180deg,rgba(24,20,44,.9),rgba(9,10,24,.92)) padding-box,
+      linear-gradient(140deg,rgba(255,95,126,.65),rgba(255,255,255,.06) 40%,rgba(255,95,210,.4)) border-box;
   }
-  .conflict-badge{color:#ffb4c2;background:rgba(251,113,133,.09);border-color:rgba(251,113,133,.3);}
-  .conflict-badge.med{color:#f0d49a;background:rgba(231,197,131,.08);border-color:rgba(231,197,131,.26);}
+  .conflict-badge{color:#ffb4c2;background:rgba(255,95,126,.1);border-color:rgba(255,95,126,.34);}
+  .conflict-badge.med{color:#f6d99e;background:rgba(243,198,108,.09);border-color:rgba(243,198,108,.3);}
   .conflict-list{margin-top:10px;display:flex;flex-direction:column;gap:8px;}
   .conflict-item{
-    display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;
-    background:rgba(5,9,13,.5);border:1px solid var(--line);
+    display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:15px;
+    background:rgba(4,7,18,.6);border:1px solid var(--line);
   }
   .conflict-main{flex:1;min-width:0;}
-  .conflict-title{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
-  .conflict-title small{font-size:10.5px;color:var(--muted);font-weight:500;}
+  .conflict-title{font-size:13px;font-weight:620;color:var(--text);display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+  .conflict-title small{font-size:10.5px;color:var(--muted);font-weight:520;}
   .conflict-lv{
-    flex:none;font-size:9.5px;font-weight:650;letter-spacing:.04em;padding:2px 7px;border-radius:999px;
-    color:#ffb4c2;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.32);
+    flex:none;font-size:9.5px;font-weight:680;letter-spacing:.04em;padding:2px 7px;border-radius:999px;
+    color:#ffb9c7;background:rgba(255,95,126,.13);border:1px solid rgba(255,95,126,.36);
   }
-  .conflict-lv.med{color:#f0d49a;background:rgba(231,197,131,.1);border-color:rgba(231,197,131,.32);}
+  .conflict-lv.med{color:#f6d99e;background:rgba(243,198,108,.11);border-color:rgba(243,198,108,.36);}
   .conflict-why{font-size:11px;line-height:1.55;color:var(--muted);margin-top:3px;}
   .conflict-id{font-size:10px;color:var(--dim);margin-top:2px;font-family:ui-monospace,"Roboto Mono",monospace;}
   .conflict-actions{display:flex;gap:6px;flex:none;}
   .conflict-actions .btn.small{padding:7px 11px;font-size:11px;}
-  .btn.danger{color:#ffd0d8;border-color:rgba(251,113,133,.4);background:rgba(251,113,133,.1);}
-  .btn.danger.arm{background:rgba(251,113,133,.26);border-color:rgba(251,113,133,.7);}
+  .btn.danger{color:#ffd0d8;border-color:rgba(255,95,126,.44);background:rgba(255,95,126,.1);}
+  .btn.danger.arm{background:rgba(255,95,126,.28);border-color:rgba(255,95,126,.75);box-shadow:0 0 20px -6px rgba(255,95,126,.6);}
   .conflict-note{font-size:10.5px;color:var(--dim);margin-top:10px;line-height:1.6;}
   @media (max-width:420px){
     .conflict-item{align-items:stretch;flex-direction:column;}
@@ -479,123 +621,130 @@
   /* ---------- 打赏弹窗 ---------- */
   .modal{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;padding:18px;}
   .modal.open{display:flex;}
-  .modal-mask{position:absolute;inset:0;background:rgba(2,5,9,.82);backdrop-filter:blur(8px);}
+  .modal-mask{position:absolute;inset:0;background:rgba(2,4,12,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);animation:fadeIn .25s ease both;}
   .modal-card{
     position:relative;z-index:1;width:min(360px,100%);max-height:88vh;overflow:auto;
-    padding:16px;border-radius:22px;
-    background:linear-gradient(180deg,#121a23,#090d12);
-    border:1px solid rgba(255,255,255,.13);
-    box-shadow:0 30px 70px -20px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.06);
+    padding:16px;border-radius:24px;
+    border:1px solid transparent;
+    background:
+      linear-gradient(180deg,#141a30,#090c1a) padding-box,
+      linear-gradient(140deg,rgba(243,198,108,.55),rgba(255,255,255,.08) 40%,rgba(139,108,255,.4)) border-box;
+    box-shadow:0 40px 90px -24px rgba(0,0,0,.96),0 0 60px -24px rgba(243,198,108,.35),inset 0 1px 0 rgba(255,255,255,.08);
     overscroll-behavior:contain;
   }
+  .modal.open .modal-card{animation:modalPop .38s cubic-bezier(.2,.9,.3,1.12) both;}
   .modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
-  .modal-title{margin:0;font-size:16px;font-weight:650;letter-spacing:.02em;color:var(--text);}
+  .modal-title{margin:0;font-size:16px;font-weight:680;letter-spacing:.02em;color:var(--text);}
   .modal-sub{margin:3px 0 0;font-size:10.5px;color:var(--dim);}
   .modal-close{
     width:30px;height:30px;flex:none;border-radius:50%;border:1px solid var(--line2);
-    background:rgba(255,255,255,.045);color:#b8c6d4;font-size:19px;line-height:1;
-    cursor:pointer;display:grid;place-items:center;padding:0;
+    background:rgba(255,255,255,.05);color:#c4d0e4;font-size:19px;line-height:1;
+    cursor:pointer;display:grid;place-items:center;padding:0;transition:transform .2s var(--ease),background .2s;
   }
-  .modal-close:active{background:rgba(255,255,255,.1);}
-  .donate-tabs{display:flex;gap:5px;margin-top:13px;padding:3px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid var(--line);}
+  .modal-close:active{background:rgba(255,255,255,.12);transform:rotate(90deg);}
+  .donate-tabs{display:flex;gap:5px;margin-top:13px;padding:3px;border-radius:12px;background:rgba(5,8,19,.6);border:1px solid var(--line);}
   .donate-tab{
-    flex:1;border:0;border-radius:8px;background:transparent;color:#8e9bab;
-    font:11.5px/1.4 inherit;padding:7px 8px;cursor:pointer;font-family:inherit;
+    flex:1;border:0;border-radius:9px;background:transparent;color:#8f9cc0;
+    font:11.5px/1.4 inherit;padding:7px 8px;cursor:pointer;font-family:inherit;transition:background .2s,color .2s;
   }
-  .donate-tab.on{background:rgba(94,234,212,.12);color:#c9fff7;box-shadow:inset 0 0 0 1px rgba(94,234,212,.2);}
+  .donate-tab.on{background:linear-gradient(135deg,rgba(59,232,255,.22),rgba(139,108,255,.18));color:#e6fbff;box-shadow:inset 0 0 0 1px rgba(110,235,255,.3);}
   .donate-panel{margin-top:10px;text-align:center;}
   .donate-qr-card{
-    position:relative;margin:10px 0 0;padding:10px;border-radius:18px;
+    position:relative;margin:10px 0 0;padding:10px;border-radius:19px;
     background:
-      radial-gradient(230px 130px at 50% -20%,rgba(231,197,131,.2),transparent 72%),
-      linear-gradient(180deg,rgba(231,197,131,.13),rgba(255,255,255,.025));
-    border:1px solid rgba(231,197,131,.3);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 38px -30px rgba(0,0,0,.95);
+      radial-gradient(230px 130px at 50% -20%,rgba(243,198,108,.24),transparent 72%),
+      linear-gradient(180deg,rgba(243,198,108,.14),rgba(255,255,255,.03));
+    border:1px solid rgba(243,198,108,.34);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 18px 38px -30px rgba(0,0,0,.95);
     overflow:hidden;
   }
   .donate-qr-card::before{
     content:"";position:absolute;width:120px;height:120px;right:-34px;top:-58px;border-radius:50%;
-    background:radial-gradient(circle,rgba(231,197,131,.18),transparent 68%);pointer-events:none;
+    background:radial-gradient(circle,rgba(243,198,108,.2),transparent 68%);pointer-events:none;
   }
   .donate-qr-head{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 9px;}
-  .donate-pay-mark{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650;letter-spacing:.04em;color:#f4e4c5;}
+  .donate-pay-mark{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:680;letter-spacing:.04em;color:#f6e6c8;}
   .donate-pay-mark i{
     display:grid;place-items:center;width:18px;height:18px;border-radius:6px;
     background:#1677ff;color:#fff;font:700 11px/1 -apple-system,"PingFang SC",sans-serif;font-style:normal;
   }
   .donate-pay-mark.wechat i{background:#07c160;}
-  .donate-free{font-size:9px;color:#bda77f;letter-spacing:.04em;white-space:nowrap;}
+  .donate-free{font-size:9px;color:#c2ab84;letter-spacing:.04em;white-space:nowrap;}
   .donate-qr-stage{
-    position:relative;z-index:1;padding:12px;border-radius:13px;
-    background:linear-gradient(180deg,#f8f2e6,#eee3d0);
-    border:1px solid rgba(231,197,131,.38);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 10px 24px -18px rgba(0,0,0,.75);
+    position:relative;z-index:1;padding:12px;border-radius:14px;
+    background:linear-gradient(180deg,#faf5ea,#eee4d2);
+    border:1px solid rgba(243,198,108,.42);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 24px -18px rgba(0,0,0,.8);
   }
   .donate-qr-stage::before{
     content:"";position:absolute;inset:7px;border-radius:9px;pointer-events:none;opacity:.6;
     background:
-      linear-gradient(#e7c583,#e7c583) left top/16px 1px no-repeat,
-      linear-gradient(#e7c583,#e7c583) left top/1px 16px no-repeat,
-      linear-gradient(#e7c583,#e7c583) right top/16px 1px no-repeat,
-      linear-gradient(#e7c583,#e7c583) right top/1px 16px no-repeat,
-      linear-gradient(#e7c583,#e7c583) left bottom/16px 1px no-repeat,
-      linear-gradient(#e7c583,#e7c583) left bottom/1px 16px no-repeat,
-      linear-gradient(#e7c583,#e7c583) right bottom/16px 1px no-repeat,
-      linear-gradient(#e7c583,#e7c583) right bottom/1px 16px no-repeat;
+      linear-gradient(#f3c66c,#f3c66c) left top/16px 1px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) left top/1px 16px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) right top/16px 1px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) right top/1px 16px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) left bottom/16px 1px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) left bottom/1px 16px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) right bottom/16px 1px no-repeat,
+      linear-gradient(#f3c66c,#f3c66c) right bottom/1px 16px no-repeat;
   }
   .donate-qr-btn{
     position:relative;z-index:1;display:block;width:88%;margin:0 auto;padding:8px;border:0;border-radius:11px;background:#fff;
     box-shadow:0 9px 22px -14px rgba(38,27,12,.5);
     cursor:pointer;-webkit-tap-highlight-color:transparent;
-    transition:transform .12s,filter .12s;
+    transition:transform .14s var(--ease),filter .14s;
   }
   .donate-qr-btn:active{transform:scale(.985);filter:brightness(1.06);}
   .donate-qr-btn img{display:block;width:100%;height:auto;border-radius:6px;background:#fff;}
   .donate-qr-foot{
     position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:6px;
-    margin:10px 4px 0;padding:9px 2px 1px;border-top:1px dashed rgba(231,197,131,.25);
-    font-size:9.5px;letter-spacing:.05em;color:#c9b389;
+    margin:10px 4px 0;padding:9px 2px 1px;border-top:1px dashed rgba(243,198,108,.28);
+    font-size:9.5px;letter-spacing:.05em;color:#cdb78d;
   }
-  .donate-qr-foot::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--gold);box-shadow:0 0 7px rgba(231,197,131,.65);}
+  .donate-qr-foot::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--gold);box-shadow:0 0 7px rgba(243,198,108,.7);}
   .donate-panel.hidden{display:none;}
-  .donate-tip{margin:7px 2px 0;text-align:center;font-size:10px;line-height:1.5;color:#9fb0c0;}
+  .donate-tip{margin:7px 2px 0;text-align:center;font-size:10px;line-height:1.5;color:#9fb0cc;}
   .donate-note{margin:8px 2px 0;text-align:center;font-size:10px;line-height:1.6;color:var(--dim);}
 
   /* ---------- Toast ---------- */
   .toast{
     position:fixed;left:50%;bottom:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:99;
-    transform:translate(-50%,14px);opacity:0;pointer-events:none;
-    background:rgba(10,16,22,.96);border:1px solid rgba(94,234,212,.32);
-    color:#dffbf5;border-radius:999px;padding:9px 16px;font-size:11.5px;
-    box-shadow:0 16px 36px -18px rgba(0,0,0,.9),0 0 18px rgba(94,234,212,.08);
-    transition:opacity .22s,transform .22s;white-space:nowrap;max-width:88vw;overflow:hidden;text-overflow:ellipsis;
+    transform:translate(-50%,16px) scale(.96);opacity:0;pointer-events:none;
+    background:rgba(7,11,24,.94);border:1px solid rgba(59,232,255,.42);
+    color:#e2fbff;border-radius:999px;padding:9px 16px;font-size:11.5px;
+    box-shadow:0 18px 40px -18px rgba(0,0,0,.95),0 0 26px rgba(59,232,255,.25);
+    transition:opacity .24s,transform .28s cubic-bezier(.34,1.4,.64,1);white-space:nowrap;max-width:88vw;overflow:hidden;text-overflow:ellipsis;
   }
-  .toast.show{opacity:1;transform:translate(-50%,0);}
-  .toast.err{border-color:rgba(251,113,133,.4);color:#ffdbe2;}
+  .toast.show{opacity:1;transform:translate(-50%,0) scale(1);}
+  .toast.err{border-color:rgba(255,95,126,.5);color:#ffdbe2;box-shadow:0 18px 40px -18px rgba(0,0,0,.95),0 0 26px rgba(255,95,126,.25);}
 
-  @keyframes pulse{
-    0%,100%{box-shadow:0 0 0 0 rgba(94,234,212,.28);}
-    50%{box-shadow:0 0 0 7px rgba(94,234,212,0);}
+  /* ---------- 波纹 / 动画 ---------- */
+  .ripple{position:absolute;border-radius:50%;transform:scale(0);pointer-events:none;
+    background:radial-gradient(circle,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 68%);
+    animation:rippleGo .65s ease-out forwards;}
+  @keyframes rippleGo{to{transform:scale(1);opacity:0;}}
+  @keyframes ping{
+    0%{transform:scale(1);opacity:.75;}
+    80%,100%{transform:scale(3.4);opacity:0;}
   }
-  @keyframes rise{
-    from{opacity:0;transform:translateY(9px);}
-    to{opacity:1;transform:translateY(0);}
+  @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
+  @keyframes modalPop{
+    from{opacity:0;transform:translateY(16px) scale(.94);}
+    to{opacity:1;transform:translateY(0) scale(1);}
   }
-  .card{animation:rise .48s cubic-bezier(.22,.7,.25,1) both;}
-  .card:nth-of-type(2){animation-delay:.05s;}
-  .card:nth-of-type(3){animation-delay:.1s;}
-  .card:nth-of-type(4){animation-delay:.14s;}
-  .card:nth-of-type(5){animation-delay:.18s;}
-
+  @keyframes segPop{
+    0%{transform:scale(.92);}
+    60%{transform:scale(1.04);}
+    100%{transform:scale(1);}
+  }
   @media (max-width:420px){
     .wrap{padding:16px 12px 34px;padding:16px 12px calc(34px + env(safe-area-inset-bottom));}
-    .card{padding:16px;border-radius:20px;}
-    .hero-main{grid-template-columns:112px minmax(0,1fr);gap:14px;}
-    .gauge{width:112px;height:112px;}
-    .gauge svg{width:112px;height:112px;}
-    .gauge-center span{font-size:25px;}
+    .card{padding:16px;border-radius:21px;}
+    .hero-main{grid-template-columns:116px minmax(0,1fr);gap:14px;}
+    .gauge,.gauge svg{width:116px;height:116px;}
+    .gauge-center span{font-size:27px;}
     .metric-value{font-size:12px;}
-    .hero-state{font-size:20px;}
+    .hero-state{font-size:21px;}
     .setting{gap:10px;}
     .seg button{font-size:11.5px;padding:7px 5px;}
     .brand-title{font-size:17.5px;}
@@ -623,9 +772,16 @@
     <div class="brand">
       <div class="logo" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none">
-          <path d="M4 8.5h11.2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Z" stroke="#5eead4" stroke-width="1.4"/>
-          <path d="M20.4 10.2v3.6" stroke="#5eead4" stroke-width="1.4" stroke-linecap="round"/>
-          <path d="M6 10.8l2.2 3.2 2-3.2 2 3.2" stroke="#8ff5e4" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#7df3ff"/>
+              <stop offset=".55" stop-color="#b49bff"/>
+              <stop offset="1" stop-color="#ff8fe1"/>
+            </linearGradient>
+          </defs>
+          <path d="M4 8.5h11.2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Z" stroke="url(#logoGrad)" stroke-width="1.4"/>
+          <path d="M20.4 10.2v3.6" stroke="url(#logoGrad)" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M6 10.8l2.2 3.2 2-3.2 2 3.2" stroke="#c9f6ff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
       <div>
@@ -634,7 +790,7 @@
         <div class="brand-author">作者：酷安@一颗初心</div>
       </div>
     </div>
-    <div class="ver-pill"><i></i><span id="verBadge">v2.8.5</span></div>
+    <div class="ver-pill"><i></i><span id="verBadge">v2.8.6</span></div>
   </header>
 
   <div id="roBanner" class="ro">未检测到管理器的命令接口，当前为只读预览。请在 Magisk / KernelSU 的 WebUI 中打开本页才能修改配置。</div>
@@ -652,11 +808,13 @@
         <svg viewBox="0 0 120 120" aria-hidden="true">
           <defs>
             <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#5eead4"/>
-              <stop offset="1" stop-color="#38bdf8"/>
+              <stop offset="0" stop-color="#3be8ff"/>
+              <stop offset=".52" stop-color="#8b6cff"/>
+              <stop offset="1" stop-color="#ff5fd2"/>
             </linearGradient>
           </defs>
           <circle class="ring-track" cx="60" cy="60" r="46"/>
+          <circle class="ring-orbit" cx="60" cy="60" r="54.2"/>
           <circle id="battRing" cx="60" cy="60" r="46" data-low="0"/>
         </svg>
         <div class="gauge-center">
@@ -670,6 +828,7 @@
         <div class="metric"><span class="metric-label">屏幕</span><span class="metric-value" id="screenText">—</span></div>
         <div class="metric"><span class="metric-label">电源状态</span><span class="metric-value" id="battText">—</span></div>
         <div class="metric"><span class="metric-label">省电累计</span><span class="metric-value" id="statsText">读取中…</span></div>
+        <div class="metric"><span class="metric-label">本次充电后</span><span class="metric-value" id="chargeStatsText">—</span></div>
       </div>
     </div>
 
@@ -838,6 +997,8 @@
 
     <button class="btn ghost" id="resetDefault" type="button">恢复默认配置</button>
     <div class="setting-desc" style="margin-top:6px;">力度、阈值等参数还原为出厂默认；总开关保持不变，原配置备份为 config.bak</div>
+    <button class="btn ghost" id="resetStats" type="button">重置省电统计</button>
+    <div class="setting-desc" style="margin-top:6px;">把「省电累计」清零（累计时长与进入次数）；当前档位与配置不受影响</div>
   </section>
 
   <!-- 自动化 -->
@@ -912,10 +1073,25 @@
       <label class="switch"><input type="checkbox" id="sched_off_only" checked><span class="slider"></span></label>
     </div>
 
-    <div class="sched-slot">
+    <div class="setting">
+      <div class="setting-text">
+        <div class="setting-name">跳过节假日</div>
+        <div class="setting-desc">开启后，命中下方节假日列表的日期会跳过全部定时时段；跨午夜时段按开始日判断，调休上班日仍按星期规则</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sched_skip_holidays"><span class="slider"></span></label>
+    </div>
+    <div class="setting stack">
+      <div class="setting-text">
+        <div class="setting-name">节假日列表</div>
+        <div class="setting-desc">逗号分隔：YYYY-MM-DD、MM-DD（每年生效）或 YYYY-MM-DD~YYYY-MM-DD 区间；已内置 2027 年法定节假日</div>
+      </div>
+      <div class="field"><input type="text" id="sched_holidays" placeholder="2027-01-01~2027-01-03,2027-06-09" inputmode="text" autocomplete="off" spellcheck="false"></div>
+    </div>
+
+    <div class="sched-slot" id="sched1_slot">
       <div class="sched-slot-head">
         <div>
-          <div class="sched-slot-name"><span>时段 1</span><span class="sched-badge">夜间</span></div>
+          <div class="sched-slot-name"><span>时段 1</span><span class="sched-badge">夜间</span><span class="sched-live" id="sched1_live"></span></div>
           <div class="sched-slot-desc">默认模板 23:00 → 07:00</div>
         </div>
         <label class="switch"><input type="checkbox" id="sched_enable" aria-label="启用时段1"><span class="slider"></span></label>
@@ -937,13 +1113,28 @@
             <button data-v="extreme">激进</button>
           </div>
         </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">运行日</div><div class="setting-desc">只在这些星期运行；跨午夜按开始日判断</div></div>
+          <div class="wd-chips" id="sched_days_chips" data-key="sched_days" role="group" aria-label="时段1运行日">
+            <button type="button" class="wd-chip" data-d="1">一</button>
+            <button type="button" class="wd-chip" data-d="2">二</button>
+            <button type="button" class="wd-chip" data-d="3">三</button>
+            <button type="button" class="wd-chip" data-d="4">四</button>
+            <button type="button" class="wd-chip" data-d="5">五</button>
+            <button type="button" class="wd-chip" data-d="6">六</button>
+            <button type="button" class="wd-chip" data-d="7">日</button>
+            <button type="button" class="wd-preset" data-wd="127">每天</button>
+            <button type="button" class="wd-preset" data-wd="31">工作日</button>
+            <button type="button" class="wd-preset" data-wd="96">周末</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="sched-slot">
+    <div class="sched-slot" id="sched2_slot">
       <div class="sched-slot-head">
         <div>
-          <div class="sched-slot-name"><span>时段 2</span><span class="sched-badge">午间</span></div>
+          <div class="sched-slot-name"><span>时段 2</span><span class="sched-badge">午间</span><span class="sched-live" id="sched2_live"></span></div>
           <div class="sched-slot-desc">默认模板 12:30 → 14:00（午休）· 默认关闭</div>
         </div>
         <label class="switch"><input type="checkbox" id="sched2_enable" aria-label="启用时段2"><span class="slider"></span></label>
@@ -965,13 +1156,28 @@
             <button data-v="extreme">激进</button>
           </div>
         </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">运行日</div><div class="setting-desc">只在这些星期运行；跨午夜按开始日判断</div></div>
+          <div class="wd-chips" id="sched2_days_chips" data-key="sched2_days" role="group" aria-label="时段2运行日">
+            <button type="button" class="wd-chip" data-d="1">一</button>
+            <button type="button" class="wd-chip" data-d="2">二</button>
+            <button type="button" class="wd-chip" data-d="3">三</button>
+            <button type="button" class="wd-chip" data-d="4">四</button>
+            <button type="button" class="wd-chip" data-d="5">五</button>
+            <button type="button" class="wd-chip" data-d="6">六</button>
+            <button type="button" class="wd-chip" data-d="7">日</button>
+            <button type="button" class="wd-preset" data-wd="127">每天</button>
+            <button type="button" class="wd-preset" data-wd="31">工作日</button>
+            <button type="button" class="wd-preset" data-wd="96">周末</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="sched-slot">
+    <div class="sched-slot" id="sched3_slot">
       <div class="sched-slot-head">
         <div>
-          <div class="sched-slot-name"><span>时段 3</span><span class="sched-badge">自定义</span></div>
+          <div class="sched-slot-name"><span>时段 3</span><span class="sched-badge">自定义</span><span class="sched-live" id="sched3_live"></span></div>
           <div class="sched-slot-desc">默认模板 18:00 → 19:00 · 默认关闭</div>
         </div>
         <label class="switch"><input type="checkbox" id="sched3_enable" aria-label="启用时段3"><span class="slider"></span></label>
@@ -993,11 +1199,26 @@
             <button data-v="extreme">激进</button>
           </div>
         </div>
+        <div class="setting stack">
+          <div class="setting-text"><div class="setting-name">运行日</div><div class="setting-desc">只在这些星期运行；跨午夜按开始日判断</div></div>
+          <div class="wd-chips" id="sched3_days_chips" data-key="sched3_days" role="group" aria-label="时段3运行日">
+            <button type="button" class="wd-chip" data-d="1">一</button>
+            <button type="button" class="wd-chip" data-d="2">二</button>
+            <button type="button" class="wd-chip" data-d="3">三</button>
+            <button type="button" class="wd-chip" data-d="4">四</button>
+            <button type="button" class="wd-chip" data-d="5">五</button>
+            <button type="button" class="wd-chip" data-d="6">六</button>
+            <button type="button" class="wd-chip" data-d="7">日</button>
+            <button type="button" class="wd-preset" data-wd="127">每天</button>
+            <button type="button" class="wd-preset" data-wd="31">工作日</button>
+            <button type="button" class="wd-preset" data-wd="96">周末</button>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="sched-status" id="schedStatus" data-on="0">定时状态：读取中…</div>
-    <div class="sched-note">时段重叠时序号小的优先（时段 1 &gt; 时段 2 &gt; 时段 3）；睡眠挂机不受充电状态限制，排除名单应用前台时仍跳过。</div>
+    <div class="sched-note">时段重叠时序号小的优先（时段 1 &gt; 时段 2 &gt; 时段 3）；睡眠挂机不受充电状态限制，排除名单应用前台时仍跳过。每个时段可按星期几运行（跨午夜按开始日判断），开启「跳过节假日」后会跳过节假日列表中的日期。</div>
   </section>
 
   <!-- GPU -->
@@ -1054,6 +1275,14 @@
       </div>
     </div>
 
+    <div class="setting">
+      <div class="setting-text">
+        <div class="setting-name">日志保留行数</div>
+        <div class="setting-desc">service.log 最多保留的行数（10–5000，默认 500），超出自动截断最旧记录</div>
+      </div>
+      <div class="num-box"><input type="number" id="log_lines" min="10" max="5000" step="10" inputmode="numeric" aria-label="日志保留行数"></div>
+    </div>
+
     <div class="setting stack">
       <div class="setting-text">
         <div class="setting-name">前台排除名单</div>
@@ -1062,7 +1291,7 @@
       <div class="field"><input type="text" id="exclude" placeholder="如 com.xx.game" inputmode="text" autocomplete="off" spellcheck="false"></div>
       <button class="btn ghost" id="pickApp" type="button">从已装第三方应用中选择</button>
       <div class="picker" id="appPicker">
-        <div class="field" style="margin-top:8px;"><input type="text" id="appSearch" placeholder="搜索包名…" autocomplete="off" spellcheck="false"></div>
+        <div class="field" style="margin-top:8px;"><input type="text" id="appSearch" placeholder="搜索应用名或包名…" autocomplete="off" spellcheck="false"></div>
         <div class="app-list" id="appList"></div>
       </div>
     </div>
@@ -1077,11 +1306,19 @@
           <rect x="2.5" y="3.5" width="19" height="17" rx="3" stroke="currentColor" stroke-width="1.3"/>
         </svg>
       </div>
-      <div style="flex:1;"><h2>运行日志</h2><p>尾部 60 行 · 30 秒刷新</p></div>
+      <div style="flex:1;"><h2>运行日志</h2><p>尾部 200 行 · 30 秒刷新</p></div>
       <div class="log-actions">
         <button class="btn small" id="exportLog" type="button">导出</button>
         <button class="btn small" id="refreshAll" type="button">刷新</button>
       </div>
+    </div>
+    <div class="log-filter" id="logFilter" role="tablist" aria-label="日志筛选">
+      <button class="chip on" type="button" data-f="all">全部</button>
+      <button class="chip" type="button" data-f="err">异常</button>
+      <button class="chip" type="button" data-f="drift">漂移 / 修复</button>
+      <button class="chip" type="button" data-f="sched">定时</button>
+      <button class="chip" type="button" data-f="level">档位</button>
+      <span class="log-count" id="logCount"></span>
     </div>
     <pre id="log">（正在读取日志…）</pre>
   </section>
@@ -1155,6 +1392,9 @@ var MODDIR = CONF.replace(/\/[^/]+$/, "");
 var LOG  = "/data/adb/modules/power-balance/service.log";
 var STATE = "/data/adb/modules/power-balance/state";
 var STATS = "/data/adb/modules/power-balance/stats";
+var STATS_CHARGE = "/data/adb/modules/power-balance/stats_charge";
+var APPLABEL_DEX = "/data/adb/modules/power-balance/applabel.dex";
+var DEFAULT_HOLIDAYS = "2027-01-01~2027-01-03,2027-02-05~2027-02-13,2027-04-03~2027-04-05,2027-05-01~2027-05-05,2027-06-09,2027-09-15,2027-10-01~2027-10-07";
 
 /* ---- 管理器命令桥：探测可用接口；找不到则只读 ---- */
 var bridge = (typeof ksu !== "undefined" && ksu && typeof ksu.exec === "function") ? ksu
@@ -1194,16 +1434,42 @@ function clampInt(x, lo, hi, d){
   if(x > hi) return hi;
   return x;
 }
+function cleanHolidayToken(t){
+  t = String(t == null ? "" : t).trim();
+  if(!t) return "";
+  function okDate(x){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(x); if(!m) return false; var mo = Number(m[2]), d = Number(m[3]); return mo >= 1 && mo <= 12 && d >= 1 && d <= 31; }
+  function okMD(x){ var m = /^(\d{2})-(\d{2})$/.exec(x); if(!m) return false; var mo = Number(m[1]), d = Number(m[2]); return mo >= 1 && mo <= 12 && d >= 1 && d <= 31; }
+  if(t.indexOf("~") >= 0){
+    var parts = t.split("~");
+    if(parts.length !== 2) return "";
+    if(!okDate(parts[0]) || !okDate(parts[1]) || parts[0] > parts[1]) return "";
+    return parts[0] + "~" + parts[1];
+  }
+  if(okDate(t) || okMD(t)) return t;
+  return "";
+}
+function cleanHolidays(v){
+  var toks = String(v == null ? "" : v).split(/[,\s]+/);
+  var out = [], seen = {};
+  for(var i=0;i<toks.length && out.length<100;i++){
+    var t = cleanHolidayToken(toks[i]);
+    if(t && !seen[t]){ seen[t] = 1; out.push(t); }
+  }
+  return out.join(",");
+}
 function cleanVal(key, v){
   if(ENUMS[key]) return ENUMS[key].v.indexOf(v) >= 0 ? v : ENUMS[key].d;
-  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "drift_repair" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save" || key === "sched_enable" || key === "sched2_enable" || key === "sched3_enable" || key === "sched_off_only")
+  if(key === "enabled" || key === "core_off" || key === "screen_off_save" || key === "gov_switch" || key === "drift_repair" || key === "thermal_boost" || key === "batt_boost" || key === "gpu_save" || key === "sched_enable" || key === "sched2_enable" || key === "sched3_enable" || key === "sched_off_only" || key === "sched_skip_holidays")
     return (v === 1 || v === "1" || v === true) ? 1 : 0;
+  if(key === "sched_days" || key === "sched2_days" || key === "sched3_days") return clampInt(v, 0, 127, 127);
+  if(key === "sched_holidays") return cleanHolidays(v);
   if(key === "sched_start" || key === "sched_end" || key === "sched2_start" || key === "sched2_end" || key === "sched3_start" || key === "sched3_end") {
     var t = String(v).trim();
     return /^([01]?\d|2[0-3]):[0-5]\d$/.test(t) ? t : null;
   }
   if(key === "threshold") return clampInt(v, 5, 80, 80);
   if(key === "poll") return clampInt(v, 30, 300, 55);
+  if(key === "log_lines") return clampInt(v, 10, 5000, 500);
   if(key === "exclude") {
     return String(v).split(/[^A-Za-z0-9_.]+/).filter(function(x){ return x.length > 0; }).join(" ");
   }
@@ -1213,7 +1479,7 @@ function cleanVal(key, v){
   return null;
 }
 
-var cfg = {enabled:1, mode:"always", level:"balanced", threshold:80, poll:55, core_off:0, screen_off_save:1, gov_switch:1, drift_repair:1, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:"", sched_off_only:1, sched_enable:0, sched_start:"23:00", sched_end:"07:00", sched_level:"extreme", sched2_enable:0, sched2_start:"12:30", sched2_end:"14:00", sched2_level:"extreme", sched3_enable:0, sched3_start:"18:00", sched3_end:"19:00", sched3_level:"balanced"};
+var cfg = {enabled:1, mode:"always", level:"balanced", threshold:80, poll:55, log_lines:500, core_off:0, screen_off_save:1, gov_switch:1, drift_repair:1, thermal_boost:1, batt_boost:1, gpu_save:1, gpu_devices:"", exclude:"", sched_off_only:1, sched_enable:0, sched_start:"23:00", sched_end:"07:00", sched_level:"extreme", sched2_enable:0, sched2_start:"12:30", sched2_end:"14:00", sched2_level:"extreme", sched3_enable:0, sched3_start:"18:00", sched3_end:"19:00", sched3_level:"balanced", sched_skip_holidays:0, sched_holidays:DEFAULT_HOLIDAYS, sched_days:127, sched2_days:127, sched3_days:127};
 var lastHero = null;
 function rememberHero(){
   var t = el("stateText"), d = el("stateDot");
@@ -1242,6 +1508,7 @@ function parseConfig(text){
   cfg.level     = cleanVal("level", c.level || "balanced");
   cfg.threshold = clampInt(c.threshold, 5, 80, 80);
   cfg.poll      = clampInt(c.poll, 30, 300, 55);
+  cfg.log_lines = clampInt(c.log_lines, 10, 5000, 500);
   cfg.core_off  = c.core_off === "1" ? 1 : 0;
   cfg.screen_off_save = c.screen_off_save === "0" ? 0 : 1;
   cfg.gov_switch = c.gov_switch === "0" ? 0 : 1;
@@ -1264,6 +1531,11 @@ function parseConfig(text){
   cfg.sched3_start = cleanVal("sched3_start", c.sched3_start || "18:00") || "18:00";
   cfg.sched3_end = cleanVal("sched3_end", c.sched3_end || "19:00") || "19:00";
   cfg.sched3_level = cleanVal("sched3_level", c.sched3_level || "balanced");
+  cfg.sched_skip_holidays = c.sched_skip_holidays === "1" ? 1 : 0;
+  cfg.sched_holidays = ("sched_holidays" in c) ? cleanVal("sched_holidays", c.sched_holidays) : DEFAULT_HOLIDAYS;
+  cfg.sched_days = clampInt(c.sched_days == null ? 127 : c.sched_days, 0, 127, 127);
+  cfg.sched2_days = clampInt(c.sched2_days == null ? 127 : c.sched2_days, 0, 127, 127);
+  cfg.sched3_days = clampInt(c.sched3_days == null ? 127 : c.sched3_days, 0, 127, 127);
 }
 
 function schedHmToMin(hm){
@@ -1282,13 +1554,62 @@ var lastStateRaw = "";
 var lastHealthSched = "";
 var lastScreenWake = "";
 
-/* 定时卡片底部实时状态说明：可选传入 nowMinOverride / screenOverride 供测试。 */
-function renderSchedNow(nowMinOverride, screenOverride){
+/* ---- 星期 / 节假日判定（与 service.sh 的 sched_eval 保持同一套语义） ---- */
+function schedPad2(n){ return (n < 10 ? "0" : "") + n; }
+function schedNormDate(dateOverride){
+  if(dateOverride instanceof Date && !isNaN(dateOverride.getTime())) return new Date(dateOverride.getTime());
+  if(typeof dateOverride === "string"){
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOverride);
+    if(m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  }
+  return new Date();
+}
+function schedDayInfo(nowMin, slot, dateOverride){
+  var d = schedNormDate(dateOverride);
+  var sm = schedHmToMin(slot.s), em = schedHmToMin(slot.e);
+  if(sm !== null && em !== null && sm > em && nowMin < em) d.setDate(d.getDate() - 1);
+  var dow = d.getDay(); if(dow === 0) dow = 7;
+  return {dow: dow, iso: d.getFullYear() + "-" + schedPad2(d.getMonth() + 1) + "-" + schedPad2(d.getDate())};
+}
+function schedDateNum(iso){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if(!m) return null;
+  return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+}
+function schedIsHoliday(iso){
+  if(!iso || !cfg.sched_holidays) return false;
+  var dn = schedDateNum(iso), md = iso.slice(5);
+  if(dn === null) return false;
+  var toks = String(cfg.sched_holidays).split(",");
+  for(var i=0;i<toks.length;i++){
+    var t = toks[i];
+    if(!t) continue;
+    if(t.indexOf("~") >= 0){
+      var p = t.split("~");
+      var a = schedDateNum(p[0]), b = schedDateNum(p[1]);
+      if(a !== null && b !== null && dn >= a && dn <= b) return true;
+    }else if(t === iso || t === md){
+      return true;
+    }
+  }
+  return false;
+}
+/* 返回 ""（允许运行）或 "weekday" / "holiday"（被跳过原因） */
+function schedDaySkip(slot, nowMin, dateOverride){
+  var info = schedDayInfo(nowMin, slot, dateOverride);
+  var days = (slot.days == null) ? 127 : Number(slot.days);
+  if(days !== 127 && (days & (1 << (info.dow - 1))) === 0) return "weekday";
+  if(cfg.sched_skip_holidays === 1 && schedIsHoliday(info.iso)) return "holiday";
+  return "";
+}
+
+/* 定时卡片底部实时状态说明：可选传入 nowMinOverride / screenOverride / dateOverride 供测试。 */
+function renderSchedNow(nowMinOverride, screenOverride, dateOverride){
   var box = el("schedStatus");
   if(!box) return;
   var txt = "";
   var on = "0";
-  var d = new Date();
+  var d = schedNormDate(dateOverride);
   var nowMin = (typeof nowMinOverride === "number") ? nowMinOverride : (d.getHours() * 60 + d.getMinutes());
   var scr = (typeof screenOverride === "string") ? screenOverride : lastScreenWake;
   if(!scr && lastHealthSched){
@@ -1296,10 +1617,11 @@ function renderSchedNow(nowMinOverride, screenOverride){
     else if(lastHealthSched.indexOf("paused:screen-on") >= 0) scr = "Awake";
   }
   var lvlCn = {light:"轻度", balanced:"均衡", extreme:"激进"};
+  var wdCn = "一二三四五六日";
   var slots = [
-    {n:1, name:"时段 1", en:cfg.sched_enable === 1, s:cfg.sched_start, e:cfg.sched_end, l:cfg.sched_level},
-    {n:2, name:"时段 2", en:cfg.sched2_enable === 1, s:cfg.sched2_start, e:cfg.sched2_end, l:cfg.sched2_level},
-    {n:3, name:"时段 3", en:cfg.sched3_enable === 1, s:cfg.sched3_start, e:cfg.sched3_end, l:cfg.sched3_level}
+    {n:1, name:"时段 1", en:cfg.sched_enable === 1, s:cfg.sched_start, e:cfg.sched_end, l:cfg.sched_level, days:cfg.sched_days},
+    {n:2, name:"时段 2", en:cfg.sched2_enable === 1, s:cfg.sched2_start, e:cfg.sched2_end, l:cfg.sched2_level, days:cfg.sched2_days},
+    {n:3, name:"时段 3", en:cfg.sched3_enable === 1, s:cfg.sched3_start, e:cfg.sched3_end, l:cfg.sched3_level, days:cfg.sched3_days}
   ];
   var flagsSched = /(^|\n)flags[^\n]*\bsched\b/.test(lastStateRaw);
   var curLvl = String(lastStateRaw || "").split("\n")[1] || "";
@@ -1310,9 +1632,13 @@ function renderSchedNow(nowMinOverride, screenOverride){
   }else if(!anyOn){
     txt = "未开启任何时段：打开上方任一时段开关后生效（当前均为关闭）";
   }else{
-    var hit = null;
+    var hit = null, skipped = null;
     for(var i=0;i<slots.length;i++){
-      if(slots[i].en && schedHmInRange(slots[i].s, slots[i].e, nowMin)){ hit = slots[i]; break; }
+      if(!slots[i].en) continue;
+      if(!schedHmInRange(slots[i].s, slots[i].e, nowMin)) continue;
+      var why = schedDaySkip(slots[i], nowMin, dateOverride);
+      if(why){ if(!skipped) skipped = {slot: slots[i], why: why}; continue; }
+      hit = slots[i]; break;
     }
     if(hit){
       var ln = lvlCn[hit.l] || hit.l;
@@ -1333,6 +1659,12 @@ function renderSchedNow(nowMinOverride, screenOverride){
         txt = "时段内（到点直接生效）：" + hit.name + "（" + hit.s + "–" + hit.e + "）· 指定档位「" + ln + "」";
         on = flagsSched ? "1" : "0";
       }
+    }else if(skipped){
+      var sk = skipped.slot, skInfo = schedDayInfo(nowMin, sk, dateOverride);
+      var skWhy = skipped.why === "holiday"
+        ? ("今天是节假日（" + skInfo.iso + "），已按设置跳过")
+        : ("开始日星期" + wdCn.charAt(skInfo.dow - 1) + "不在运行日");
+      txt = "已跳过：" + sk.name + "（" + sk.s + "–" + sk.e + "）· " + skWhy + "；不会切入定时档位";
     }else{
       var best = null, bestDiff = 99999;
       for(var j=0;j<slots.length;j++){
@@ -1352,6 +1684,30 @@ function renderSchedNow(nowMinOverride, screenOverride){
   }
   box.textContent = "定时状态：" + txt;
   box.setAttribute("data-on", on);
+  /* v2.8.6：给每个时段卡片打上实时状态（生效中 / 等待息屏 / 即将生效 / 今日跳过），命中的时段高亮 */
+  for(var si=0; si<slots.length; si++){
+    var sl = slots[si];
+    var slotEl = el("sched" + sl.n + "_slot");
+    var liveEl = el("sched" + sl.n + "_live");
+    var inWin = sl.en && cfg.enabled === 1 && schedHmInRange(sl.s, sl.e, nowMin);
+    var skipWhy = inWin ? schedDaySkip(sl, nowMin, dateOverride) : "";
+    var hitNow = inWin && !skipWhy;
+    var liveTxt = "", liveCls = "";
+    if(skipWhy){
+      liveTxt = skipWhy === "holiday" ? "节假日跳过" : "今日不运行";
+      liveCls = "wait";
+    }else if(hitNow){
+      if(cfg.sched_off_only === 1 && flagsSched && curLvl === sl.l){ liveTxt = "生效中"; liveCls = "on"; }
+      else if(cfg.sched_off_only === 1 && (scr === "Awake" || scr === "Dreaming")){ liveTxt = "等待息屏"; liveCls = "wait"; }
+      else if(cfg.sched_off_only === 1){ liveTxt = "即将生效"; liveCls = "wait"; }
+      else { liveTxt = "时段内"; liveCls = "on"; }
+    }
+    if(slotEl) slotEl.className = "sched-slot" + (hitNow ? " now" : "");
+    if(liveEl){
+      liveEl.textContent = liveTxt;
+      liveEl.className = "sched-live" + (liveCls ? " " + liveCls : "");
+    }
+  }
 }
 
 function el(id){ return document.getElementById(id); }
@@ -1397,9 +1753,23 @@ function renderCfg(force){
   el("batt_boost").checked = cfg.batt_boost === 1;
   el("gpu_save").checked = cfg.gpu_save === 1;
   el("sched_off_only").checked = cfg.sched_off_only === 1;
+  if(el("sched_skip_holidays")) el("sched_skip_holidays").checked = cfg.sched_skip_holidays === 1;
+  if(el("sched_holidays") && (force || document.activeElement !== el("sched_holidays"))) el("sched_holidays").value = cfg.sched_holidays;
   el("sched_enable").checked = cfg.sched_enable === 1;
   el("sched2_enable").checked = cfg.sched2_enable === 1;
   el("sched3_enable").checked = cfg.sched3_enable === 1;
+  [["sched_days_chips","sched_days"],["sched2_days_chips","sched2_days"],["sched3_days_chips","sched3_days"]].forEach(function(pair){
+    var group = el(pair[0]);
+    if(!group) return;
+    var mask = cfg[pair[1]] == null ? 127 : Number(cfg[pair[1]]);
+    var chips = group.querySelectorAll(".wd-chip");
+    for(var wi=0; wi<chips.length; wi++){
+      var dv = Number(chips[wi].getAttribute("data-d"));
+      var onBit = (mask & (1 << (dv - 1))) !== 0;
+      chips[wi].className = "wd-chip" + (onBit ? " on" : "");
+      chips[wi].setAttribute("aria-pressed", onBit ? "true" : "false");
+    }
+  });
   var body1 = el("sched1_body"), body2 = el("sched2_body"), body3 = el("sched3_body");
   if(body1) body1.className = "sched-slot-body" + (cfg.sched_enable === 1 ? "" : " off");
   if(body2) body2.className = "sched-slot-body" + (cfg.sched2_enable === 1 ? "" : " off");
@@ -1412,6 +1782,7 @@ function renderCfg(force){
   if(force || document.activeElement !== el("exclude")) el("exclude").value = cfg.exclude;
   if(force || document.activeElement !== el("threshold")) el("threshold").value = cfg.threshold;
   if(force || document.activeElement !== el("poll")) el("poll").value = cfg.poll;
+  if(force || document.activeElement !== el("log_lines")) el("log_lines").value = cfg.log_lines;
   paintRange("threshold", "thresholdVal", "%");
   paintRange("poll", "pollVal", "s");
   ["mode","level","sched_level","sched2_level","sched3_level"].forEach(function(k){
@@ -1471,7 +1842,7 @@ async function writeCfg(key, value){
       return;
     }
     cfg[key] = v;
-    if(key === "threshold" || key === "poll" || key === "gpu_devices" || key === "exclude") el(key).value = v;
+    if(key === "threshold" || key === "poll" || key === "log_lines" || key === "gpu_devices" || key === "exclude" || key === "sched_holidays") el(key).value = v;
     renderCfg();
     restoreHero();
     toast("已保存，下一次轮询生效");
@@ -1724,6 +2095,7 @@ function buildStatusScript(){
     'echo "@STATE@"; cat ' + M + '/state 2>/dev/null',
     'echo "@HEALTH@"; cat ' + M + '/health 2>/dev/null',
     'echo "@STATS@"; cat ' + M + '/stats 2>/dev/null',
+    'echo "@SCHG@"; cat ' + M + '/stats_charge 2>/dev/null',
     'echo "@CAP@"; cat /sys/class/power_supply/battery/capacity 2>/dev/null',
     'echo "@BST@"; bst=$(cat /sys/class/power_supply/battery/status 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//"); case "$bst" in ""|Unknown|unknown|1) bst=$(dumpsys battery 2>/dev/null | sed -n "s/.*status: *//p" | head -n1);; esac; case "$bst" in ""|Unknown|unknown|1) online=""; for ps in usb charger ac wireless; do p="/sys/class/power_supply/$ps"; [ -r "$p/online" ] || continue; v=$(cat "$p/online" 2>/dev/null | sed -e "s/^[[:space:]]*//" -e "s/[[:space:]]*$//"); case "$v" in 1) online=1; break;; 0) [ -z "$online" ] && online=0;; esac; done; [ "$online" = 1 ] && bst=Mains; [ "$online" = 0 ] && bst=Unplugged;; esac; echo "$bst"',
     'echo "@TMP@"; cat /sys/class/power_supply/battery/temp 2>/dev/null',
@@ -1737,7 +2109,7 @@ function buildStatusScript(){
     'echo "@UPT@"; cat /proc/uptime 2>/dev/null',
     'echo "@SCR@"; dumpsys power 2>/dev/null | sed -n "s/.*mWakefulness=//p" | head -n1 | cut -d" " -f1',
     'echo "@MODS@"; sh ' + M + '/conflict_scan.sh 2>/dev/null',
-    'echo "@LOG@"; tail -n 60 ' + M + '/service.log 2>/dev/null'
+    'echo "@LOG@"; tail -n 200 ' + M + '/service.log 2>/dev/null'
   ].join("; ");
 }
 
@@ -1768,6 +2140,7 @@ async function doRefresh(){
   var conf = ("CONF" in S) ? S.CONF : null;
   var st = ("STATE" in S) ? S.STATE : null;
   var stats = ("STATS" in S) ? S.STATS : null;
+  var chgStats = ("SCHG" in S) ? S.SCHG : null;
   var bt = ("CAP" in S) ? S.CAP : null;
   var bs = ("BST" in S) ? S.BST : null;
   var tp = ("TMP" in S) ? S.TMP : null;
@@ -1784,6 +2157,9 @@ async function doRefresh(){
   if(lastScreenWake === "0") lastScreenWake = "Asleep";
   else if(lastScreenWake === "3") lastScreenWake = "Dozing";
   else if(lastScreenWake === "1") lastScreenWake = "Awake";
+  /* v2.8.6 修复：原先把 hq 的赋值写在 if(hq) 之后，变量提升后恒为 undefined，
+     lastHealthSched 一直是空串，renderSchedNow 的息屏推断因此失效。 */
+  var hq = ("HEALTH" in S) ? S.HEALTH : null;
   lastHealthSched = "";
   if(hq){
     var hlines = String(hq).split("\n");
@@ -1791,7 +2167,6 @@ async function doRefresh(){
       if(hlines[hi2].indexOf("SCHED ") === 0){ lastHealthSched = hlines[hi2].slice(6).trim(); break; }
     }
   }
-  var hq = ("HEALTH" in S) ? S.HEALTH : null;
   var vv = ver ? ver.replace(/^version=/,"").trim() : "";
   if(vv) el("verBadge").textContent = vv;
   el("verLine").textContent = vv
@@ -1819,9 +2194,66 @@ async function doRefresh(){
       if(nowUp >= lastUp && nowUp > 0) totalSec += nowUp - lastUp;
     }
     var hrs = Math.floor(totalSec / 3600), mins = Math.floor((totalSec % 3600) / 60);
-    el("statsText").textContent = (hrs > 0 ? hrs + "时" : "") + mins + "分 · " + entries + "次";
+    if(hrs >= 24){
+      /* v2.8.6：跨版本累计天数较多时改按「天」显示，避免 247时51分 这种读法 */
+      var dDays = Math.floor(hrs / 24), dRh = hrs % 24;
+      el("statsText").textContent = dDays + "天" + (dRh > 0 ? " " + dRh + "时" : "") + " · " + entries + "次";
+    }else{
+      el("statsText").textContent = (hrs > 0 ? hrs + "时" : "") + mins + "分 · " + entries + "次";
+    }
+    el("statsText").title = "跨版本累计，不随重启清零；可在「恢复默认配置」下方重置";
   }else{
     el("statsText").textContent = "0分 · 0次";
+    el("statsText").title = "";
+  }
+
+  /* v2.8.6：本次充电后省电累计（stats_charge；充电/接电源时服务端清零并暂停累计） */
+  function eqStatDur(totalSec, entries){
+    var eHrs = Math.floor(totalSec / 3600), eMins = Math.floor((totalSec % 3600) / 60);
+    if(eHrs >= 24){
+      var eDays = Math.floor(eHrs / 24), eRh = eHrs % 24;
+      return eDays + "天" + (eRh > 0 ? " " + eRh + "时" : "") + " · " + entries + "次";
+    }
+    return (eHrs > 0 ? eHrs + "时" : "") + eMins + "分 · " + entries + "次";
+  }
+  function chargingState(v){
+    var cs = String(v == null ? "" : v).trim();
+    if(/^(Charging|charging|CHARGING|2|充电中|正在充电)/.test(cs)) return "charging";
+    if(/^(Full|FULL|full|5|已充满|充电完成)/.test(cs)) return "full";
+    if(/^(Mains|Not charging|not charging|未充电|4|接电源)/.test(cs)) return "plugged";
+    return "";
+  }
+  var chgEl = el("chargeStatsText");
+  if(chgEl){
+    var csParts = chgStats ? String(chgStats).trim().split(/\s+/) : [];
+    var chgValid = csParts.length >= 2 && /^\d+$/.test(csParts[0]) && /^\d+$/.test(csParts[1]);
+    var chgSec = 0, chgEntries = 0;
+    if(chgValid){
+      chgSec = parseInt(csParts[0], 10);
+      chgEntries = parseInt(csParts[1], 10);
+      if(csParts.length >= 3 && /^\d+$/.test(csParts[2]) && ("UPT" in S)){
+        var chgNowUp = S.UPT ? parseInt(String(S.UPT).trim(), 10) : 0;
+        var chgLastUp = parseInt(csParts[2], 10);
+        if(chgLastUp > 0 && chgNowUp >= chgLastUp && chgNowUp > 0) chgSec += chgNowUp - chgLastUp;
+      }
+    }
+    var cst = chargingState(bs);
+    if(cst === "charging"){
+      chgEl.textContent = "充电中";
+      chgEl.title = "正在充电：本次充电周期统计已清零，拔电后重新累计省电时长与次数";
+    }else if(cst === "full"){
+      chgEl.textContent = "已充满";
+      chgEl.title = "已充满（接电源中）：拔电后重新累计省电时长与次数";
+    }else if(cst === "plugged"){
+      chgEl.textContent = "接电源中";
+      chgEl.title = "已接电源：本次充电周期统计已清零，拔电后重新累计";
+    }else if(chgValid){
+      chgEl.textContent = eqStatDur(chgSec, chgEntries);
+      chgEl.title = "本次充电后（最近一次拔电起）累计的省电时长与进入次数；重新充电会自动清零";
+    }else{
+      chgEl.textContent = "0分 · 0次";
+      chgEl.title = "本次充电后（最近一次拔电起）累计的省电时长与进入次数；重新充电会自动清零";
+    }
   }
 
   if(bridge && conf === null){
@@ -2062,13 +2494,43 @@ async function doRefresh(){
   if(conf) parseConfig(conf);
   renderCfg();
 
+  lastLogRaw = lg || "";
+  renderLog();
+  renderSchedNow();
+}
+
+/* ---- v2.8.6 日志筛选：按关键字把日志分成 异常 / 漂移修复 / 定时 / 档位 几类 ---- */
+var lastLogRaw = "";
+var logFilter = "all";
+var LOG_FILTER_RE = {
+  err:   /fail|error|rollback|reject|incomplete|malformed/i,
+  drift: /drift|repaired|clamped|blocked|guarded|strict/,
+  sched: /sched|screen-off|screen-on|息屏|睡眠/,
+  level: /applied level=|level changed|-> save|-> restore|-> keep|restoring|boost to| -> (light|balanced|extreme)/
+};
+function renderLog(){
   var logEl = el("log");
+  if(!logEl) return;
+  var raw = lastLogRaw || "";
   var stick = (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight) < 24;
   var prevTop = logEl.scrollTop;
-  logEl.textContent = (lg && lg.length) ? lg : "（暂无日志）";
+  var lines = raw ? raw.split("\n") : [];
+  var out = lines, meta = "";
+  if(logFilter !== "all" && LOG_FILTER_RE[logFilter]){
+    var re = LOG_FILTER_RE[logFilter];
+    out = lines.filter(function(l){ return l && re.test(l); });
+    meta = "筛选 " + out.length + " / " + lines.length + " 行";
+  }else if(lines.length){
+    meta = "共 " + lines.length + " 行";
+  }
+  if(el("logCount")) el("logCount").textContent = meta;
+  var body = "";
+  if(!raw) body = "（暂无日志）";
+  else if(!out.length) body = "（该筛选下暂无日志）";
+  else body = out.join("\n");
+  logEl.textContent = body;
   if(stick) logEl.scrollTop = logEl.scrollHeight;
   else logEl.scrollTop = prevTop;
-  renderSchedNow();
 }
 
 /* ---- v2.8.2 冲突模块：解析 conflict_scan.sh 输出并渲染卡片 ---- */
@@ -2233,6 +2695,41 @@ if(el("resetDefault")) el("resetDefault").addEventListener("click", async functi
   }
 });
 
+/* ---- v2.8.6 重置省电统计：把 stats 改写为 0 0 <当前 uptime>、stats_charge 清零，服务下一轮重读 ---- */
+var STATS_RESET_ARM = null;
+function buildResetStatsCmd(){
+  var f = STATS, c = STATS_CHARGE, t = f + ".tmp", ct = c + ".tmp";
+  return "u=$(cut -d' ' -f1 /proc/uptime 2>/dev/null | cut -d. -f1); f=" + f + "; c=" + c + "; t=" + t + "; ct=" + ct + "; " +
+    "case \"$u\" in ''|*[!0-9]*) echo FAIL ;; *) " +
+    "if echo \"0 0 $u\" > \"$t\" 2>/dev/null && mv -f \"$t\" \"$f\" 2>/dev/null && grep -q '^0 0 ' \"$f\" 2>/dev/null; then " +
+    "printf '0 0 0\\n' > \"$ct\" 2>/dev/null && mv -f \"$ct\" \"$c\" 2>/dev/null; " +
+    "if [ ! -f \"$c\" ] || grep -q '^0 0 0' \"$c\" 2>/dev/null; then echo OK; else echo FAIL; fi; " +
+    "else rm -f \"$t\" 2>/dev/null; echo FAIL; fi ;; esac";
+}
+if(el("resetStats")) el("resetStats").addEventListener("click", async function(){
+  var b = this;
+  if(!bridge){ toast("只读预览：无命令接口", true); return; }
+  if(!STATS_RESET_ARM){
+    STATS_RESET_ARM = setTimeout(function(){ STATS_RESET_ARM = null; b.textContent = "重置省电统计"; }, 5000);
+    b.textContent = "再次点击确认重置";
+    toast("将把省电累计清零，当前档位不受影响");
+    return;
+  }
+  clearTimeout(STATS_RESET_ARM);
+  STATS_RESET_ARM = null;
+  b.textContent = "重置省电统计";
+  b.disabled = true;
+  var r = await runSh(buildResetStatsCmd());
+  b.disabled = false;
+  var out = (r && typeof r.stdout === "string") ? r.stdout.trim().split("\n").pop() : "";
+  if(r && typeof r.errno === "number" && r.errno === 0 && out === "OK"){
+    toast("省电统计已清零");
+    await refresh();
+  }else{
+    toast("重置失败：" + (out || "无命令接口"), true);
+  }
+});
+
 /* ---- 运行日志导出：写到系统 Download，便于直接用文件管理器取走 ---- */
 function logPad2(n){ return (n < 10 ? "0" : "") + n; }
 function logStamp(){
@@ -2311,6 +2808,33 @@ el("thermal_boost").addEventListener("change", function(){ writeCfg("thermal_boo
 el("batt_boost").addEventListener("change", function(){ writeCfg("batt_boost", this.checked ? 1 : 0); });
 el("gpu_save").addEventListener("change", function(){ writeCfg("gpu_save", this.checked ? 1 : 0); });
 el("sched_off_only").addEventListener("change", function(){ writeCfg("sched_off_only", this.checked ? 1 : 0); });
+if(el("sched_skip_holidays")) el("sched_skip_holidays").addEventListener("change", function(){ writeCfg("sched_skip_holidays", this.checked ? 1 : 0); });
+if(el("sched_holidays")) el("sched_holidays").addEventListener("change", function(){
+  var raw = String(this.value || "").trim();
+  var cleaned = cleanVal("sched_holidays", raw);
+  if(raw && !cleaned){ toast("节假日格式无效：示例 2027-01-01~2027-01-03,2027-06-09", true); renderCfg(true); return; }
+  writeCfg("sched_holidays", cleaned);
+});
+[["sched_days_chips","sched_days"],["sched2_days_chips","sched2_days"],["sched3_days_chips","sched3_days"]].forEach(function(pair){
+  var grp = el(pair[0]);
+  if(!grp) return;
+  grp.addEventListener("click", function(e){
+    var b = e.target;
+    while(b && b !== this && !(b.getAttribute && (b.getAttribute("data-d") || b.getAttribute("data-wd")))) b = b.parentNode;
+    if(!b || b === this || !b.getAttribute) return;
+    var cur = cfg[pair[1]] == null ? 127 : Number(cfg[pair[1]]);
+    var nv = cur;
+    var preset = b.getAttribute("data-wd");
+    if(preset !== null){
+      nv = cleanVal(pair[1], preset);
+    }else{
+      var dv = Number(b.getAttribute("data-d"));
+      if(!(dv >= 1 && dv <= 7)) return;
+      nv = cur ^ (1 << (dv - 1));
+    }
+    writeCfg(pair[1], nv);
+  });
+});
 [["","1"],["2","2"],["3","3"]].forEach(function(pair){
   var kpre = "sched" + pair[0];
   var eid = "sched" + pair[1];
@@ -2328,6 +2852,7 @@ el("threshold").addEventListener("change", function(){ writeCfg("threshold", thi
 el("poll").addEventListener("change", function(){ writeCfg("poll", this.value); });
 el("threshold").addEventListener("input", function(){ paintRange("threshold", "thresholdVal", "%"); });
 el("poll").addEventListener("input", function(){ paintRange("poll", "pollVal", "s"); });
+if(el("log_lines")) el("log_lines").addEventListener("change", function(){ writeCfg("log_lines", this.value); });
 ["mode","level","sched_level","sched2_level","sched3_level"].forEach(function(k){
   el(k).addEventListener("click", function(e){
     var b = e.target;
@@ -2336,9 +2861,43 @@ el("poll").addEventListener("input", function(){ paintRange("poll", "pollVal", "
   });
 });
 el("refreshAll").addEventListener("click", refresh);
+if(el("logFilter")) el("logFilter").addEventListener("click", function(e){
+  var b = e.target;
+  while(b && b !== this && (!b.getAttribute || !b.getAttribute("data-f"))) b = b.parentNode;
+  if(b && b !== this && b.getAttribute && b.getAttribute("data-f")){
+    logFilter = b.getAttribute("data-f");
+    var chips = this.querySelectorAll(".chip");
+    for(var ci=0; ci<chips.length; ci++) chips[ci].className = "chip" + (chips[ci] === b ? " on" : "");
+    renderLog();
+  }
+});
 
-/* ---- 应用选择器：从已装第三方应用里选包名加入排除名单 ---- */
-var appPkgs = [];
+/* ---- 应用选择器：列出已装第三方应用（优先显示应用名，其次包名） ---- */
+var appPkgs = [];      /* 包名列表（保持与旧版兼容） */
+var appLabels = {};    /* 包名 -> 应用名 */
+function parseAppLabelOutput(out){
+  var map = {}, pkgs = [];
+  var lines = String(out == null ? "" : out).split("\n");
+  for(var i=0;i<lines.length;i++){
+    var line = lines[i].replace(/\r$/, "");
+    if(!line || line.charAt(0) === "#") continue;
+    var tab = line.indexOf("\t");
+    if(tab <= 0) continue;
+    var pkg = line.slice(0, tab).trim(), label = line.slice(tab + 1).trim();
+    if(!/^[A-Za-z0-9_.]+$/.test(pkg)) continue;
+    if(!(pkg in map)) pkgs.push(pkg);
+    map[pkg] = (label || pkg).replace(/\s+/g, " ").slice(0, 80);
+  }
+  return {map: map, pkgs: pkgs};
+}
+function sortAppPkgs(){
+  appPkgs.sort(function(a, b){
+    var la = String(appLabels[a] || a).toLowerCase(), lb = String(appLabels[b] || b).toLowerCase();
+    if(la < lb) return -1;
+    if(la > lb) return 1;
+    return a < b ? -1 : (a > b ? 1 : 0);
+  });
+}
 function renderAppList(){
   var box = el("appList");
   while(box.firstChild) box.removeChild(box.firstChild);
@@ -2352,12 +2911,23 @@ function renderAppList(){
   var q = (el("appSearch").value || "").trim().toLowerCase();
   var shown = 0;
   for(var i=0;i<appPkgs.length && shown<300;i++){
-    if(q && appPkgs[i].indexOf(q) < 0) continue;
+    var pkg = appPkgs[i];
+    var label = appLabels[pkg] || pkg;
+    if(q && pkg.toLowerCase().indexOf(q) < 0 && label.toLowerCase().indexOf(q) < 0) continue;
     shown++;
     var item = document.createElement("div");
-    item.setAttribute("data-p", appPkgs[i]);
+    item.setAttribute("data-p", pkg);
     item.className = "app-item";
-    item.textContent = appPkgs[i];
+    var nm = document.createElement("span");
+    nm.className = "app-name";
+    nm.textContent = label;
+    item.appendChild(nm);
+    if(label !== pkg){
+      var pk = document.createElement("span");
+      pk.className = "app-pkg";
+      pk.textContent = pkg;
+      item.appendChild(pk);
+    }
     box.appendChild(item);
   }
   if(!shown){
@@ -2369,7 +2939,8 @@ function renderAppList(){
 }
 el("appList").addEventListener("click", function(e){
   var t = e.target;
-  if(!t || !t.getAttribute) return;
+  while(t && t !== this && !(t.getAttribute && t.getAttribute("data-p"))) t = t.parentNode;
+  if(!t || t === this || !t.getAttribute) return;
   var p = t.getAttribute("data-p");
   if(!p) return;
   var cur = cleanVal("exclude", el("exclude").value);
@@ -2385,13 +2956,28 @@ el("pickApp").addEventListener("click", async function(){
   var picker = el("appPicker");
   if(picker.style.display === "block"){ picker.style.display = "none"; return; }
   if(!appPkgs.length && bridge){
-    var r = await runSh("pm list packages -3 2>/dev/null");
-    if(r && r.stdout){
-      appPkgs = String(r.stdout).split("\n")
-        .map(function(l){ return l.replace(/^package:/,"").trim(); })
-        .filter(function(p){ return /^[A-Za-z0-9_.]+$/.test(p); })
-        .sort();
+    var loaded = false;
+    /* 优先用模块自带 applabel.dex（app_process 调 PackageManager 取应用名） */
+    var lr = await runSh("CLASSPATH='" + APPLABEL_DEX + "' app_process /system/bin com.pb.AppLabelDump 2>/dev/null");
+    if(lr && lr.stdout){
+      var parsed = parseAppLabelOutput(lr.stdout);
+      if(parsed.pkgs.length){
+        appLabels = parsed.map;
+        appPkgs = parsed.pkgs;
+        loaded = true;
+      }
     }
+    if(!loaded){
+      /* 兜底：旧版逻辑只列包名（dex 缺失或机型不支持 app_process 时仍可用） */
+      var r = await runSh("pm list packages -3 2>/dev/null");
+      if(r && r.stdout){
+        appLabels = {};
+        appPkgs = String(r.stdout).split("\n")
+          .map(function(l){ return l.replace(/^package:/,"").trim(); })
+          .filter(function(p){ return /^[A-Za-z0-9_.]+$/.test(p); });
+      }
+    }
+    sortAppPkgs();
   }
   picker.style.display = "block";
   renderAppList();
@@ -2408,6 +2994,40 @@ renderCfg();
 refresh();
 setInterval(refresh, 30000);
 setInterval(function(){ renderSchedNow(); }, 15000);
+
+/* ---- 视觉特效：按下波纹（纯装饰，不影响任何功能逻辑；滚动渐显已移除以避免首屏黑屏） ---- */
+(function(){
+  try{
+    if(typeof window==="undefined" || !window.addEventListener) return;
+    function isTapTarget(t){
+      while(t && t !== document){
+        if(t.classList){
+          if(t.classList.contains("btn") || t.classList.contains("author-btn") ||
+             t.classList.contains("chip") || t.classList.contains("donate-tab")) return t;
+          if(t.tagName === "BUTTON" && t.parentNode && t.parentNode.classList && t.parentNode.classList.contains("seg")) return t;
+        }
+        t = t.parentNode;
+      }
+      return null;
+    }
+    document.addEventListener("pointerdown", function(e){
+      var t = isTapTarget(e.target);
+      if(!t || !t.getBoundingClientRect) return;
+      if(typeof e.clientX !== "number" || typeof e.clientY !== "number") return;
+      var r = t.getBoundingClientRect();
+      if(!r.width || !r.height) return;
+      var size = Math.max(r.width, r.height) * 2.1;
+      var sp = document.createElement("span");
+      sp.className = "ripple";
+      sp.style.width = size + "px";
+      sp.style.height = size + "px";
+      sp.style.left = (e.clientX - r.left - size / 2) + "px";
+      sp.style.top = (e.clientY - r.top - size / 2) + "px";
+      t.appendChild(sp);
+      setTimeout(function(){ if(sp.parentNode) sp.parentNode.removeChild(sp); }, 680);
+    }, {passive:true});
+  }catch(err){}
+})();
 </script>
 </body>
 </html>
