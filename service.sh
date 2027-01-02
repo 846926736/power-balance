@@ -1291,8 +1291,12 @@ read_temp() {
 # v2.8.5：旧版在真机上完全失效——7 Pro / Ace 3 Pro 都没有 fb0，而 DRM 接口
 # card*-*/enabled 在息屏下仍为 enabled（7 Pro 空置 DP 口恒为 disabled 导致
 # read_screen 永远返回 0；Ace 3 Pro 只有一个 DSI enabled 导致永远返回 1）。
-# 新顺序：测试钩子 -> fb0/blank（存在才用）-> dumpsys power 的 mWakefulness
-# （Awake/Dreaming=亮屏；Asleep/Dozing 息屏显示 AOD=息屏）-> 已连接接口 dpms。
+# v2.8.7：先扫描已连接接口的 dpms；dpms=Off 可直接判定息屏，省掉每 10 秒
+# 启动一次 dumpsys power 的开销。dpms=On 时仍用 mWakefulness 区分真亮屏与
+# AOD Dozing（Doze 下 dpms 可能保持 On，不能只凭 dpms=On 判亮屏）。
+# 顺序：测试钩子 -> fb0/blank（存在才用）-> DRM dpms=Off 快判息屏 ->
+# dumpsys power 的 mWakefulness（Awake/Dreaming=亮屏；Asleep/Dozing 息屏
+# 显示 AOD=息屏）-> 已连接接口 dpms=On 兜底。
 # 绝不读 enabled，也不读亮度（AOD 下亮度非 0）。
 read_screen() {
   if [ -n "${PHONESAVER_SCREEN_FILE:-}" ] && [ -r "$PHONESAVER_SCREEN_FILE" ]; then
@@ -1311,16 +1315,9 @@ read_screen() {
       *) return 0 ;;
     esac
   fi
-  if command -v dumpsys >/dev/null 2>&1; then
-    rs_pw=$(dumpsys power 2>/dev/null)
-    if [ -n "$rs_pw" ]; then
-      rs_v=$(printf '%s\n' "$rs_pw" | sed -n 's/.*mWakefulness=\([^[:space:]]*\).*/\1/p' | head -n 1)
-      case "$rs_v" in
-        Asleep*|Dozing*|0|3) return 0 ;;
-        Awake*|Dreaming*|1|2) return 1 ;;
-      esac
-    fi
-  fi
+  # 轻量快路径：读取已连接 DRM 接口的 dpms（实测两台真机均为可读 sysfs）。
+  # 只要所有已连接接口都是 Off，就是息屏；有一个 On 则可能是亮屏或 AOD，
+  # 继续走下面的 mWakefulness 精确判断。
   rs_dpms_seen=0
   rs_dpms_on=0
   for rs_conn in "$SYS_ROOT"/class/drm/card*-*; do
@@ -1335,9 +1332,21 @@ read_screen() {
       Off) rs_dpms_seen=1 ;;
     esac
   done
-  if [ "$rs_dpms_seen" = "1" ]; then
-    [ "$rs_dpms_on" = "1" ] && return 1
+  if [ "$rs_dpms_seen" = "1" ] && [ "$rs_dpms_on" = "0" ]; then
     return 0
+  fi
+  if command -v dumpsys >/dev/null 2>&1; then
+    rs_pw=$(dumpsys power 2>/dev/null)
+    if [ -n "$rs_pw" ]; then
+      rs_v=$(printf '%s\n' "$rs_pw" | sed -n 's/.*mWakefulness=\([^[:space:]]*\).*/\1/p' | head -n 1)
+      case "$rs_v" in
+        Asleep*|Dozing*|0|3) return 0 ;;
+        Awake*|Dreaming*|1|2) return 1 ;;
+      esac
+    fi
+  fi
+  if [ "$rs_dpms_seen" = "1" ]; then
+    return 1
   fi
   return 2
 }
@@ -2492,10 +2501,8 @@ decide_and_apply() {
     [ -n "$SCHED_PAUSE" ] && dreason="$dreason (slot$SCHED_SLOT paused: $SCHED_PAUSE)"
     if [ "$CFG_SCHED_OFF_ONLY" = "1" ]; then SCHED_WAKE_GUARD=1; else SCHED_WAKE_GUARD=0; fi
   fi
-  if [ "$CFG_SCHED_OFF_ONLY" = "1" ] \
-    && [ "${CFG_SCHED}${CFG_SCHED2}${CFG_SCHED3}" != "000" ]; then
-    SCHED_WAKE_GUARD=1
-  fi
+  # v2.8.7：只有当前确实处于定时窗口内（生效或亮屏暂停）才开启 10 秒守卫。
+  # 窗口外不再全天每 5 秒空转检查；进入下一个时段由主循环按 poll 节奏触发。
 
   # 息屏省电（可选开关）：亮屏规则之外，息屏时也应用省电（无视电量与充电）
   if [ "$should" = "0" ] && [ "$CFG_SCREEN_OFF_SAVE" = "1" ]; then
@@ -2823,7 +2830,7 @@ decide_and_apply() {
   fi
 
   # 稳态 active 不重套用时，apply_level 未被调用，但 GPU 目标仍有效；
-  # 打开快速护栏，让 5 秒分段唤醒能补写 ColorOS 在轮询间隙抬高的节点。
+  # 打开快速护栏，在分段休眠里补写 ColorOS 在轮询间隙抬高的节点。
   if [ "$active" = "1" ] && [ "$CFG_GPU_SAVE" = "1" ] \
     && grep -q '^gpu:' "$STATE" 2>/dev/null; then
     FAST_GPU_ACTIVE=1
@@ -2849,8 +2856,9 @@ decide_and_apply() {
   return 0
 }
 
-# 分段 sleep（每段最长 5 秒）：保证停止信号能在 5 秒内触发还原，
-# 同时每段唤醒开销可忽略（挂起时 nanosleep 不会唤醒设备）。
+# 分段 sleep：按时段守卫/GPU 护栏的实际需要选择片长，既保证响应又减少唤醒。
+# 定时窗口内 10 秒一段（亮屏/息屏切换 10 秒内响应）；仅 GPU 护栏时 15 秒一段；
+# 其余空闲 15 秒一段（停止信号 15 秒内触发还原）。挂起深睡时 nanosleep 随系统挂起。
 # 读取包含深睡挂起时间的单调秒数（/proc/uptime 对应 CLOCK_BOOTTIME，不受手动改时钟影响）。
 # 纯 shell 内建 read，不 fork 子进程；读取异常回退 date +%s。
 now_mono_secs() {
@@ -2865,10 +2873,18 @@ now_mono_secs() {
 sleep_chunked() {
   st_total=$1
   case "$st_total" in ''|*[!0-9]*) st_total=55 ;; esac
-  st_slice=${PHONESAVER_SLICE_MAX:-5}
-  case "$st_slice" in ''|*[!0-9]*) st_slice=5 ;; esac
+  st_slice=${PHONESAVER_SLICE_MAX:-}
+  if [ -z "$st_slice" ]; then
+    if [ "${SCHED_WAKE_GUARD:-0}" = "1" ]; then
+      st_slice=10
+    else
+      # 无时段守卫时：有 GPU 护栏或空闲都降到 15 秒一段，避免全天 5 秒空醒。
+      st_slice=15
+    fi
+  fi
+  case "$st_slice" in ''|*[!0-9]*) st_slice=15 ;; esac
   [ "$st_slice" -ge 1 ] 2>/dev/null || st_slice=1
-  [ "$st_slice" -le 5 ] 2>/dev/null || st_slice=5
+  [ "$st_slice" -le 30 ] 2>/dev/null || st_slice=30
   st_start=$(now_mono_secs)
   case "$st_start" in ''|*[!0-9]*) st_start=0 ;; esac
   st_last_guard=$st_start
@@ -2888,12 +2904,10 @@ sleep_chunked() {
     st_chunk=$st_rem
     [ "$st_chunk" -gt "$st_slice" ] && st_chunk=$st_slice
     sleep "$st_chunk" 2>/dev/null || return 0
-    # 分段唤醒本来就每 5 秒一次，顺带检查 GPU 是否被 ColorOS 抬高；
-    # 只在 active 且有 GPU 目标时生效，不增加额外唤醒。
+    # 手机处于活跃省电且已锁定 GPU 时，顺带补写被 ROM 抬高的 GPU 上限；
+    # 定时窗口内每段 10 秒、仅 GPU 护栏时每段 15 秒，不再额外增加 5 秒唤醒。
     [ "$FAST_GPU_ACTIVE" = "1" ] && gpu_fast_guard
-    # 屏幕/时段复检按 /proc/uptime 墙钟差计算（含深睡挂起时间）：
-    # 深睡中 CPU 因亮屏或系统事件自然醒来时，只要距上次复检已满 8 秒墙钟就立即复检，
-    # 不再按“累计睡满 2 段清醒 sleep”导致深睡后亮屏恢复被拖慢到 20 秒以上。
+    # 仅在定时窗口内做屏幕/时段复检；窗口外由主循环按 poll 节奏重算。
     if [ "${SCHED_WAKE_GUARD:-0}" = "1" ]; then
       st_now_g=$(now_mono_secs)
       case "$st_now_g" in ''|*[!0-9]*) st_now_g=$st_last_guard ;; esac
